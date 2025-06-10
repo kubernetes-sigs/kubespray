@@ -49,6 +49,25 @@
     loop: "{{ downloads_delegated }}"
     loop_control:
       label: "{{ item.key }}: {{ item.value.url }}"
+    async: 150
+    poll: 0
+    register: download_task
+    changed_when: false
+
+  - name: Download | file | Get result
+    async_status:
+      jid: "{{ item.ansible_job_id }}"
+    # workaround for https://github.com/ansible/ansible/issues/81805
+    # from https://github.com/ansible/ansible/issues/77450#issuecomment-1437626656
+    vars:
+      ansible_async_dir: "{{ item.results_file | dirname }}"
+    register: job_result
+    until: job_result is finished
+    retries: 150
+    delay: 1
+    loop: "{{ download_task.results | select('started') }}"
+    loop_control:
+      label: "{{ item.item.key }}"
 
   - name: Download | file | Fetch file to localhost
     fetch:

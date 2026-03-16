@@ -1,4 +1,8 @@
 ---
+- name: Get kubeadm_images definition
+  import_role:
+    name: download/kubeadm_images
+
 - name: Get images present on each nodes from Kubernetes API
   register: nodes_images
   run_once: true
@@ -42,10 +46,11 @@
     current_images: "{{ (nodes_images.stdout | d('{}', true) | from_json).get(inventory_hostname, []) }}"
     # Default filter handle the cluster setup case (no images on nodes)
     # To handle scale cases we also need a default for individual nodes, hence the .get()
+
   set_fact:
     images_to_pull: "{{
-      downloads | dict2items |
-      selectattr('value.container', 'defined') | selectattr('value.container') | selectattr('value.enabled', 'all') |
+      downloads_container | combine(kubeadm_images) | dict2items |
+      selectattr('value.enabled') |
       map(attribute='value.image_name') | difference(current_images) |
       map('regex_replace', '^', host_architecture + '%')
     }}"

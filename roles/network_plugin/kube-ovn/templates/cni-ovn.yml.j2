@@ -1,9 +1,9 @@
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: ovn-ovs
   namespace: kube-system
+automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -23,9 +23,14 @@ rules:
       - ""
     resources:
       - services
-      - endpoints
     verbs:
       - get
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - list
   - apiGroups:
       - apps
     resources:
@@ -47,11 +52,15 @@ subjects:
     name: ovn-ovs
     namespace: kube-system
 ---
+
+---
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: ovn
   namespace: kube-system
+automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -60,6 +69,10 @@ metadata:
     rbac.authorization.k8s.io/system-only: "true"
   name: system:ovn
 rules:
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    resourceNames: [kube-ovn-ipsec-issuer]
+    verbs: [get]
   - apiGroups:
       - "kubeovn.io"
     resources:
@@ -67,6 +80,9 @@ rules:
       - vpcs/status
       - vpc-nat-gateways
       - vpc-nat-gateways/status
+      - vpc-nat-gateways/finalizers
+      - vpc-egress-gateways
+      - vpc-egress-gateways/status
       - subnets
       - subnets/status
       - ippools
@@ -98,12 +114,24 @@ rules:
       - ovn-dnat-rules/status
       - switch-lb-rules
       - switch-lb-rules/status
+      - router-lb-rules
+      - router-lb-rules/status
       - vpc-dnses
       - vpc-dnses/status
+      - dnsnameresolvers
+      - dnsnameresolvers/status
       - qos-policies
       - qos-policies/status
+      - bgp-confs
+      - evpn-confs
     verbs:
-      - "*"
+      - create
+      - get
+      - list
+      - update
+      - patch
+      - watch
+      - delete
   - apiGroups:
       - ""
     resources:
@@ -136,6 +164,8 @@ rules:
       - network-attachment-definitions
     verbs:
       - get
+      - list
+      - watch
   - apiGroups:
       - ""
       - networking.k8s.io
@@ -147,11 +177,54 @@ rules:
       - list
       - watch
   - apiGroups:
+      - networking.k8s.io
+    resources:
+      - servicecidrs
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - monitoring.coreos.com
+    resources:
+      - servicemonitors
+    verbs:
+      - create
+      - get
+      - list
+      - watch
+      - update
+      - patch
+      - delete
+  - apiGroups:
       - apps
     resources:
       - daemonsets
+      - replicasets
     verbs:
       - get
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - deployments/scale
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
   - apiGroups:
       - ""
     resources:
@@ -161,6 +234,7 @@ rules:
       - get
       - list
       - update
+      - patch
       - create
       - delete
       - watch
@@ -175,17 +249,33 @@ rules:
       - list
       - watch
   - apiGroups:
-      - apps
+      - discovery.k8s.io
     resources:
-      - statefulsets
-      - deployments
-      - deployments/scale
+      - endpointslices
     verbs:
       - get
       - list
+      - watch
+  - apiGroups:
+      - metallb.io
+    resources:
+      - servicel2statuses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - apps
+    resources:
+      - statefulsets
+    verbs:
+      - get
+      - list
+      - watch
       - create
       - delete
       - update
+      - patch
   - apiGroups:
       - ""
     resources:
@@ -199,7 +289,11 @@ rules:
     resources:
       - leases
     verbs:
-      - "*"
+      - create
+      - update
+      - patch
+      - get
+      - watch
   - apiGroups:
       - "kubevirt.io"
     resources:
@@ -208,6 +302,17 @@ rules:
     verbs:
       - get
       - list
+      - watch
+  - apiGroups:
+      - "policy.networking.k8s.io"
+    resources:
+      - adminnetworkpolicies
+      - baselineadminnetworkpolicies
+      - clusternetworkpolicies
+    verbs:
+      - get
+      - list
+      - watch
   - apiGroups:
       - authentication.k8s.io
     resources:
@@ -220,6 +325,29 @@ rules:
       - subjectaccessreviews
     verbs:
       - create
+  - apiGroups:
+      - "certificates.k8s.io"
+    resources:
+      - "certificatesigningrequests"
+    verbs:
+      - "get"
+      - "list"
+      - "watch"
+
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstancemigrations
+    verbs:
+      - "list"
+      - "watch"
+      - "get"
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -248,11 +376,46 @@ subjects:
     name: ovn
     namespace: kube-system
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-ovn-controller
+  namespace: kube-system
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-ovn-controller
+roleRef:
+  name: system:ovn
+  kind: ClusterRole
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+  - kind: ServiceAccount
+    name: kube-ovn-controller
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kube-ovn-controller
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: extension-apiserver-authentication-reader
+subjects:
+  - kind: ServiceAccount
+    name: kube-ovn-controller
+    namespace: kube-system
+---
 kind: Service
 apiVersion: v1
 metadata:
   name: ovn-nb
   namespace: kube-system
+
 spec:
   ports:
     - name: ovn-nb
@@ -260,6 +423,9 @@ spec:
       port: 6641
       targetPort: 6641
   type: ClusterIP
+
+
+
 {% if ipv6_stack %}
   ipFamilyPolicy: PreferDualStack
 {% endif %}
@@ -267,12 +433,14 @@ spec:
     app: ovn-central
     ovn-nb-leader: "true"
   sessionAffinity: None
+
 ---
 kind: Service
 apiVersion: v1
 metadata:
   name: ovn-sb
   namespace: kube-system
+
 spec:
   ports:
     - name: ovn-sb
@@ -280,6 +448,9 @@ spec:
       port: 6642
       targetPort: 6642
   type: ClusterIP
+
+
+
 {% if ipv6_stack %}
   ipFamilyPolicy: PreferDualStack
 {% endif %}
@@ -287,12 +458,14 @@ spec:
     app: ovn-central
     ovn-sb-leader: "true"
   sessionAffinity: None
+
 ---
 kind: Service
 apiVersion: v1
 metadata:
   name: ovn-northd
   namespace: kube-system
+
 spec:
   ports:
     - name: ovn-northd
@@ -300,6 +473,9 @@ spec:
       port: 6643
       targetPort: 6643
   type: ClusterIP
+
+
+
 {% if ipv6_stack %}
   ipFamilyPolicy: PreferDualStack
 {% endif %}
@@ -349,13 +525,42 @@ spec:
               topologyKey: kubernetes.io/hostname
       priorityClassName: system-cluster-critical
       serviceAccountName: ovn-ovs
+      automountServiceAccountToken: true
       hostNetwork: true
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: hostpath-init
+          image: "{{ kube_ovn_container_image_repo }}:{{ kube_ovn_container_image_tag }}"
+          command:
+            - sh
+            - -c
+            - "chown -R nobody: /var/run/ovn /etc/ovn /var/log/ovn"
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop:
+                - ALL
+            privileged: true
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /var/run/ovn
+              name: host-run-ovn
+            - mountPath: /etc/ovn
+              name: host-config-ovn
+            - mountPath: /var/log/ovn
+              name: host-log-ovn
       containers:
         - name: ovn-central
-          image: {{ kube_ovn_container_image_repo }}:{{ kube_ovn_container_image_tag }}
+          image: "{{ kube_ovn_container_image_repo }}:{{ kube_ovn_container_image_tag }}"
           imagePullPolicy: {{ k8s_image_pull_policy }}
-          command: ["/kube-ovn/start-db.sh"]
+          command:
+          - bash
+          - /kube-ovn/start-db.sh
           securityContext:
+            runAsUser: 65534
+            privileged: false
             capabilities:
               add:
                 - NET_BIND_SERVICE
@@ -363,6 +568,12 @@ spec:
           env:
             - name: ENABLE_SSL
               value: "{{ kube_ovn_enable_ssl | lower }}"
+            - name: TLS_MIN_VERSION
+              value: ""
+            - name: TLS_MAX_VERSION
+              value: ""
+            - name: TLS_CIPHER_SUITES
+              value: ""
             - name: NODE_IPS
               value: "{{ kube_ovn_central_ips }}"
             - name: POD_IP
@@ -383,12 +594,18 @@ spec:
                   fieldPath: status.podIPs
             - name: ENABLE_BIND_LOCAL_IP
               value: "{{ kube_ovn_bind_local_ip_enabled }}"
+            - name: DEBUG_WRAPPER
+              value: ""
             - name: PROBE_INTERVAL
               value: "180000"
             - name: OVN_NORTHD_PROBE_INTERVAL
               value: "5000"
             - name: OVN_LEADER_PROBE_INTERVAL
               value: "5"
+            - name: OVN_NORTHD_N_THREADS
+              value: "1"
+            - name: ENABLE_COMPACT
+              value: "false"
           resources:
             requests:
               cpu: {{ kube_ovn_db_cpu_request }}
@@ -396,24 +613,17 @@ spec:
             limits:
               cpu: {{ kube_ovn_db_cpu_limit }}
               memory: {{ kube_ovn_db_memory_limit }}
+              ephemeral-storage: 1Gi
           volumeMounts:
-            - mountPath: /var/run/openvswitch
-              name: host-run-ovs
             - mountPath: /var/run/ovn
               name: host-run-ovn
-            - mountPath: /sys
-              name: host-sys
-              readOnly: true
-            - mountPath: /etc/openvswitch
-              name: host-config-openvswitch
             - mountPath: /etc/ovn
               name: host-config-ovn
-            - mountPath: /var/log/openvswitch
-              name: host-log-ovs
             - mountPath: /var/log/ovn
               name: host-log-ovn
             - mountPath: /etc/localtime
               name: localtime
+              readOnly: true
             - mountPath: /var/run/tls
               name: kube-ovn-tls
           readinessProbe:
@@ -430,30 +640,18 @@ spec:
                 - /kube-ovn/ovn-healthcheck.sh
             initialDelaySeconds: 30
             periodSeconds: 15
-            failureThreshold: 5
+            failureThreshold: 10
             timeoutSeconds: 45
       nodeSelector:
         kubernetes.io/os: "linux"
         kube-ovn/role: "master"
       volumes:
-        - name: host-run-ovs
-          hostPath:
-            path: /run/openvswitch
         - name: host-run-ovn
           hostPath:
             path: /run/ovn
-        - name: host-sys
-          hostPath:
-            path: /sys
-        - name: host-config-openvswitch
-          hostPath:
-            path: /etc/origin/openvswitch
         - name: host-config-ovn
           hostPath:
             path: /etc/origin/ovn
-        - name: host-log-ovs
-          hostPath:
-            path: /var/log/openvswitch
         - name: host-log-ovn
           hostPath:
             path: /var/log/ovn
@@ -498,24 +696,96 @@ spec:
           operator: Exists
       priorityClassName: system-node-critical
       serviceAccountName: ovn-ovs
+      automountServiceAccountToken: true
       hostNetwork: true
       hostPID: true
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+{% if not kube_ovn_dpdk_enabled %}
+      initContainers:
+        - name: hostpath-init
+          image: "{{ kube_ovn_container_image_repo }}:{{ kube_ovn_container_image_tag }}"
+          command:
+            - sh
+            - -xec
+            - |
+              chmod +t /usr/local/sbin
+              chown -R nobody: /var/run/ovn /var/log/ovn /etc/openvswitch /var/run/openvswitch /var/log/openvswitch
+              chown 0:65534 /run/kube-ovn-ipsec-protection
+              chmod 0750 /run/kube-ovn-ipsec-protection
+              iptables -V
+              /usr/share/openvswitch/scripts/ovs-ctl load-kmod
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop:
+                - ALL
+            privileged: true
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /lib/modules
+              name: host-modules
+              readOnly: true
+            - mountPath: /usr/local/sbin
+              name: usr-local-sbin
+            - mountPath: /var/log/ovn
+              name: host-log-ovn
+            - mountPath: /var/run/ovn
+              name: host-run-ovn
+            - mountPath: /etc/openvswitch
+              name: host-config-openvswitch
+            - mountPath: /run/kube-ovn-ipsec-protection
+              name: ipsec-protection
+            - mountPath: /var/run/openvswitch
+              name: host-run-ovs
+            - mountPath: /var/log/openvswitch
+              name: host-log-ovs
+{% endif %}
+{% if kube_ovn_dpdk_enabled %}
+      initContainers:
+        - name: dpdk-config
+          image: "{{ kube_ovn_dpdk_container_image_repo }}:{{ kube_ovn_dpdk_container_image_tag }}"
+          command:
+            - sh
+            - -c
+            - |
+              if [ -n "$DPDK_CONFIG_B64" ]; then
+                echo "$DPDK_CONFIG_B64" | base64 -d > /opt/ovs-config/ovs-dpdk-config
+              fi
+              test -f /opt/ovs-config/ovs-dpdk-config || {
+                echo "missing /opt/ovs-config/ovs-dpdk-config; set kube_ovn_dpdk_config"; exit 1;
+              }
+          env:
+            - name: DPDK_CONFIG_B64
+              value: "{{ kube_ovn_dpdk_config | b64encode }}"
+          volumeMounts:
+            - mountPath: /opt/ovs-config
+              name: host-config-ovs
+{% endif %}
       containers:
         - name: openvswitch
-          image: {% if kube_ovn_dpdk_enabled %}{{ kube_ovn_dpdk_container_image_repo }}:{{ kube_ovn_dpdk_container_image_tag }}{% else %}{{ kube_ovn_container_image_repo }}:{{ kube_ovn_container_image_tag }}{% endif %}
-
+          image: "{{ kube_ovn_dpdk_container_image_repo if kube_ovn_dpdk_enabled else kube_ovn_container_image_repo }}:{{ kube_ovn_dpdk_container_image_tag if kube_ovn_dpdk_enabled else kube_ovn_container_image_tag }}"
           imagePullPolicy: {{ k8s_image_pull_policy }}
-          command: [{% if kube_ovn_dpdk_enabled %}"/kube-ovn/start-ovs-dpdk.sh"{% else %}"/kube-ovn/start-ovs.sh"{% endif %}]
+          command: [{% if kube_ovn_dpdk_enabled %}"/kube-ovn/start-ovs-dpdk-v2.sh"{% else %}"/kube-ovn/start-ovs.sh"{% endif %}]
           securityContext:
+{% if kube_ovn_dpdk_enabled %}
             runAsUser: 0
+            privileged: true
+{% else %}
+            runAsUser: 65534
+            runAsGroup: 65534
             privileged: false
             capabilities:
               add:
                 - NET_ADMIN
                 - NET_BIND_SERVICE
-                - SYS_MODULE
+                - NET_RAW
                 - SYS_NICE
+{% endif %}
           env:
+            - name: ENABLE_OVN_IPSEC
+              value: "false"
             - name: ENABLE_SSL
               value: "{{ kube_ovn_enable_ssl | lower }}"
             - name: POD_IP
@@ -530,34 +800,45 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-{% if not kube_ovn_dpdk_enabled %}
+{% if kube_ovn_dpdk_enabled %}
+            - name: DPDK_TUNNEL_IFACE
+              value: "{{ kube_ovn_dpdk_tunnel_iface }}"
+{% else %}
             - name: HW_OFFLOAD
               value: "{{ kube_ovn_hw_offload | string | lower }}"
             - name: TUNNEL_TYPE
               value: "{{ kube_ovn_tunnel_type }}"
 {% endif %}
-            - name: KUBE_NODE_NAME
+            - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
             - name: OVN_DB_IPS
               value: "{{ kube_ovn_central_ips }}"
+            - name: DEBUG_WRAPPER
+              value: ""
+            - name: OVN_REMOTE_PROBE_INTERVAL
+              value: "10000"
+            - name: OVN_REMOTE_OPENFLOW_INTERVAL
+              value: "180"
           volumeMounts:
-            - mountPath: /var/run/netns
-              name: host-ns
-              mountPropagation: HostToContainer
+            - mountPath: /usr/local/sbin
+              name: usr-local-sbin
             - mountPath: /lib/modules
               name: host-modules
               readOnly: true
+            - mountPath: /run/kube-ovn-ipsec-protection
+              name: ipsec-protection
+              readOnly: true
             - mountPath: /var/run/openvswitch
               name: host-run-ovs
+{% if kube_ovn_dpdk_enabled %}
+              mountPropagation: HostToContainer
+{% endif %}
             - mountPath: /var/run/ovn
               name: host-run-ovn
             - mountPath: /sys
               name: host-sys
-              readOnly: true
-            - mountPath: /etc/cni/net.d
-              name: cni-conf
             - mountPath: /etc/openvswitch
               name: host-config-openvswitch
             - mountPath: /etc/ovn
@@ -566,19 +847,23 @@ spec:
               name: host-log-ovs
             - mountPath: /var/log/ovn
               name: host-log-ovn
+            - mountPath: /etc/localtime
+              name: localtime
+              readOnly: true
+            - mountPath: /var/run/tls
+              name: kube-ovn-tls
 {% if kube_ovn_dpdk_enabled %}
             - mountPath: /opt/ovs-config
               name: host-config-ovs
             - mountPath: /dev/hugepages
               name: hugepage
-{% endif %}
-            - mountPath: /etc/localtime
-              name: localtime
-            - mountPath: /var/run/tls
-              name: kube-ovn-tls
+            - mountPath: /var/lib/kubelet/pods
+              name: shareddir
+{% else %}
             - mountPath: /var/run/containerd
               name: cruntime
               readOnly: true
+{% endif %}
           readinessProbe:
             exec:
               command:
@@ -588,6 +873,7 @@ spec:
 {% else %}
                 - /kube-ovn/ovs-healthcheck.sh
 {% endif %}
+            initialDelaySeconds: 10
             periodSeconds: 5
             timeoutSeconds: 45
           livenessProbe:
@@ -612,6 +898,7 @@ spec:
               cpu: {{ kube_ovn_dpdk_node_cpu_limit }}
               memory: {{ kube_ovn_dpdk_node_memory_limit }}
               hugepages-1Gi: 1Gi
+              ephemeral-storage: 1Gi
 {% else %}
             requests:
               cpu: {{ kube_ovn_node_cpu_request }}
@@ -619,10 +906,17 @@ spec:
             limits:
               cpu: {{ kube_ovn_node_cpu_limit }}
               memory: {{ kube_ovn_node_memory_limit }}
+              ephemeral-storage: 1Gi
 {% endif %}
       nodeSelector:
         kubernetes.io/os: "linux"
       volumes:
+        - name: ipsec-protection
+          hostPath:
+            path: /run/kube-ovn-ipsec-protection
+            type: DirectoryOrCreate
+        - name: usr-local-sbin
+          emptyDir: {}
         - name: host-modules
           hostPath:
             path: /lib/modules
@@ -635,12 +929,6 @@ spec:
         - name: host-sys
           hostPath:
             path: /sys
-        - name: host-ns
-          hostPath:
-            path: /var/run/netns
-        - name: cni-conf
-          hostPath:
-            path: /etc/cni/net.d
         - name: host-config-openvswitch
           hostPath:
             path: /etc/origin/openvswitch
@@ -653,21 +941,26 @@ spec:
         - name: host-log-ovn
           hostPath:
             path: /var/log/ovn
+        - name: localtime
+          hostPath:
+            path: /etc/localtime
 {% if kube_ovn_dpdk_enabled %}
         - name: host-config-ovs
           hostPath:
             path: /opt/ovs-config
             type: DirectoryOrCreate
+        - name: shareddir
+          hostPath:
+            path: /var/lib/kubelet/pods
+            type: ''
         - name: hugepage
           emptyDir:
             medium: HugePages
-{% endif %}
-        - name: localtime
-          hostPath:
-            path: /etc/localtime
-        - name: cruntime
-          hostPath:
+{% else %}
+        - hostPath:
             path: /var/run/containerd
+          name: cruntime
+{% endif %}
         - name: kube-ovn-tls
           secret:
             optional: true

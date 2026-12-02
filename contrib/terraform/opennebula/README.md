@@ -14,7 +14,7 @@ inventory, then the standard Kubespray playbook deploys Kubernetes.
   enabled (`NETWORK = "YES"` is set by this module).
 - An existing Virtual Network whose addresses are reachable from the machine
   running Terraform and Ansible
-- Terraform >= 1.3 or OpenTofu (provider `OpenNebula/opennebula ~> 1.5` — the
+- Terraform >= 1.3 or OpenTofu (provider `OpenNebula/opennebula ~> 1.5.0` — the
   release line adapted to the OpenNebula 7.x API)
 - The VM template should NOT define its own NIC — the module attaches the
   network explicitly, and a template NIC would leave nodes dual-homed with

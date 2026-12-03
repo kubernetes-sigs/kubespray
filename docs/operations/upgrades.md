@@ -333,6 +333,36 @@ caprica   Ready    master,node   7h40m   v1.14.1
 
 ```
 
+## Upgrading to v2.33
+
+Structured AuthenticationConfiguration and AuthorizationConfiguration files moved to
+`{{ kube_config_dir }}/authentication/` and `{{ kube_config_dir }}/authorization/`.
+kube-apiserver mounts these directories, so it reloads changes to the files without a restart.
+
+Existing clusters keep the old file mounts until the control plane is upgraded. Until then,
+the files in the old location are still written, because the kube-apiserver manifests and the
+ClusterConfiguration stored in the `kubeadm-config` ConfigMap reference them. Control plane
+nodes joined in the meantime use the old mounts as well.
+
+To switch to the new mounts, run `upgrade-cluster.yml` once with the current `kube_version`.
+It uploads the new ClusterConfiguration and regenerates the kube-apiserver manifest on one
+control plane node at a time:
+
+```ShellSession
+ansible-playbook -i inventory/mycluster/hosts.yml -b upgrade-cluster.yml
+```
+
+Then check that the stored ClusterConfiguration and the manifest on every control plane node
+reference only the new directories:
+
+```ShellSession
+kubectl -n kube-system get configmap kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | grep -E 'authentication-config|authorization-config'
+ansible kube_control_plane -i inventory/mycluster/hosts.yml -b -m shell \
+  -a "grep -E 'authentication-config|authorization-config' /etc/kubernetes/manifests/kube-apiserver.yaml"
+```
+
+Once nothing references them, Kubespray removes the files in the old location on its next run.
+
 ## Upgrading to v2.19
 
 `etcd_kubeadm_enabled` is being deprecated at v2.19. The same functionality is achievable by setting `etcd_deployment_type` to `kubeadm`.

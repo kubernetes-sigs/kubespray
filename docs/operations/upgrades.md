@@ -340,9 +340,9 @@ Structured AuthenticationConfiguration and AuthorizationConfiguration files move
 kube-apiserver mounts these directories, so it reloads changes to the files without a restart.
 
 Existing clusters keep the old file mounts until the control plane is upgraded. Until then,
-the files in the old location are still written, because the kube-apiserver manifests and the
-ClusterConfiguration stored in the `kubeadm-config` ConfigMap reference them. Control plane
-nodes joined in the meantime use the old mounts as well.
+the files in the old location are still written on control plane nodes whose kube-apiserver
+manifest references them. Control plane nodes joined in the meantime use the old mounts as well,
+because kubeadm renders them from the ClusterConfiguration stored in the `kubeadm-config` ConfigMap.
 
 To switch to the new mounts, run `upgrade-cluster.yml` once with the current `kube_version`.
 It uploads the new ClusterConfiguration and regenerates the kube-apiserver manifest on one
@@ -361,7 +361,8 @@ ansible kube_control_plane -i inventory/mycluster/hosts.yml -b -m shell \
   -a "grep -E 'authentication-config|authorization-config' /etc/kubernetes/manifests/kube-apiserver.yaml"
 ```
 
-Once nothing references them, Kubespray removes the files in the old location on its next run.
+Kubespray removes the files in the old location from each control plane node once its
+kube-apiserver manifest no longer references them.
 
 ## Upgrading to v2.19
 

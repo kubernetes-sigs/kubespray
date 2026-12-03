@@ -19,11 +19,15 @@
   when: kube_webhook_authorization | default(false)
 
 # TODO: remove the legacy location handling after the 2.34.0 release
-# A legacy config file is written only while the local kube-apiserver manifest or the
-# stored ClusterConfiguration references it. A joining control plane node renders
-# kube-apiserver from the stored ClusterConfiguration, so it needs the file too.
-- name: Find references to legacy structured config files
-  include_tasks: legacy-config-references.yml
+# A legacy config file is written while the local kube-apiserver manifest references it,
+# or while the node has no manifest yet: kubeadm init and join render kube-apiserver from
+# the stored ClusterConfiguration, which may still use the legacy location. The cleanup
+# after kubeadm removes it once the manifest no longer references it.
+- name: Slurp current kube-apiserver manifest
+  slurp:
+    src: "{{ kube_manifest_dir }}/kube-apiserver.yaml"
+  register: kube_apiserver_manifest
+  failed_when: false
   when: kube_apiserver_use_authentication_config_file or kube_apiserver_use_authorization_config_file
 
 - name: Create structured AuthenticationConfiguration directory
@@ -38,7 +42,7 @@
     content: "{{ authn_config | to_nice_yaml(indent=2, sort_keys=false) }}"
     dest: "{{ item }}"
     mode: "0640"
-  loop: "{{ [kube_apiserver_authentication_config_path] + ([kube_apiserver_authentication_config_legacy_path] if kube_apiserver_authentication_config_legacy_path in (kube_apiserver_legacy_config_references | default('')) else []) }}"
+  loop: "{{ [kube_apiserver_authentication_config_path] + ([kube_apiserver_authentication_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authentication_config_legacy_path in (kube_apiserver_manifest.content | b64decode)) else []) }}"
   vars:
     authn_config:
       apiVersion: apiserver.config.k8s.io/{{ kube_apiserver_authentication_config_api_version }}
@@ -59,7 +63,7 @@
     content: "{{ authz_config | to_nice_yaml(indent=2, sort_keys=false) }}"
     dest: "{{ item }}"
     mode: "0640"
-  loop: "{{ [kube_apiserver_authorization_config_path] + ([kube_apiserver_authorization_config_legacy_path] if kube_apiserver_authorization_config_legacy_path in (kube_apiserver_legacy_config_references | default('')) else []) }}"
+  loop: "{{ [kube_apiserver_authorization_config_path] + ([kube_apiserver_authorization_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authorization_config_legacy_path in (kube_apiserver_manifest.content | b64decode)) else []) }}"
   vars:
     authz_config:
       apiVersion: apiserver.config.k8s.io/{{ kube_apiserver_authorization_config_api_version }}
@@ -136,12 +140,13 @@
   include_tasks: kubeadm-etcd.yml
   when: etcd_deployment_type == "kubeadm"
 
-# kubeadm may have regenerated the manifest or uploaded a new ClusterConfiguration.
-- name: Find remaining references to legacy structured config files
-  include_tasks: legacy-config-references.yml
+- name: Slurp kube-apiserver manifest rendered by kubeadm
+  slurp:
+    src: "{{ kube_manifest_dir }}/kube-apiserver.yaml"
+  register: kube_apiserver_manifest
   when: kube_apiserver_use_authentication_config_file or kube_apiserver_use_authorization_config_file
 
-# Files still referenced by the kube-apiserver manifest or the stored ClusterConfiguration are kept.
+# Files still referenced by the kube-apiserver manifest are kept until it is regenerated.
 - name: Cleanup unused AuthenticationConfiguration files
   file:
     path: "{{ authn_config_file }}"
@@ -152,7 +157,7 @@
   when:
     - kube_apiserver_use_authentication_config_file
     - authn_config_file != kube_apiserver_authentication_config_path
-    - authn_config_file not in kube_apiserver_legacy_config_references
+    - authn_config_file not in (kube_apiserver_manifest.content | b64decode)
 
 - name: Cleanup unused AuthorizationConfiguration files
   file:
@@ -164,7 +169,7 @@
   when:
     - kube_apiserver_use_authorization_config_file
     - authz_config_file != kube_apiserver_authorization_config_path
-    - authz_config_file not in kube_apiserver_legacy_config_references
+    - authz_config_file not in (kube_apiserver_manifest.content | b64decode)
 
 - name: Install script to renew K8S control plane certificates
   copy:

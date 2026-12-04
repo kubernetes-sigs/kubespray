@@ -28,6 +28,10 @@ List all possible ways etcd instances can be contacted
 
 main_{access_,}ips: those variables are explicitly set by network_facts role
 and thus don't need a defined check
+
+The final select drops empty values: an empty IP SAN makes OpenSSL abort
+with "bad ip address" and no certificates are generated (an empty access_ip6
+from the terraform inventory did this on 2.28, #12341).
 #}
 {% for san in (
             groups['etcd'] | map('extract', hostvars, morekeys='etcd_access_address') | select('defined')
@@ -37,7 +41,7 @@ and thus don't need a defined check
             + groups['etcd'] | map('extract', hostvars, morekeys='main_ips')
             + etcd_cert_alt_ips
             + ['localhost', '127.0.0.1', '::1']
-            ) | flatten | unique
+            ) | flatten | select | unique
             %}
 {{ 'IP' if san is ansible.utils.ip_address else 'DNS' }}.{{ loop.index }} = {{ san }}
 {% endfor %}

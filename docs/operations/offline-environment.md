@@ -24,7 +24,7 @@ In addition, you can find some tools for offline deployment under [contrib/offli
 
 ## Tip: use the original domains as top directories in the files_repo, i.e `github.com/`, `dl.k8s.io/`, `storage.googleapis.com/`, `get.helm.sh/`
 
-## Tip: for Cilium ensure to mirror <https://helm.cilium.io/index.yaml> and the chart cilium-1.18.2.tgz in files_repo
+## Tip: for a Cilium offline installation (`cilium_install_local_chart: true`) ensure to mirror the chart `cilium-<cilium_version>.tgz` from <https://helm.cilium.io> into files_repo
 
 ## Access Control
 
@@ -115,7 +115,8 @@ containerd_registries_mirrors:
         skip_verify: true
 
 # Cilium
-cilium_install_extra_flags: "--repository {{ files_repo }}/helm.cilium.io/"
+cilium_install_local_chart: true
+helm_cilium_url: "{{ files_repo }}/helm.cilium.io"
 cilium_extra_values:
   image:
     useDigest: false
@@ -132,7 +133,7 @@ cilium_extra_values:
           useDigest: false
   operator:
     image:
-      override: "{{ registry_host }}/cilium/operator-generic:v1.18.2"
+      override: "{{ cilium_operator_image_repo }}-generic:{{ cilium_operator_image_tag }}"
       useDigest: false
       extension: ""
   certgen:

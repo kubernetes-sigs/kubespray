@@ -14,6 +14,9 @@ You can use `--limit=NODE_NAME` to limit Kubespray to avoid disturbing other nod
 
 Before using `--limit` run playbook `facts.yml` without the limit to refresh facts cache for all nodes.
 
+Excluded worker nodes don't need cached facts unless their IPs are used elsewhere: with `kubelet_systemd_hardening` (set `kube_node_cidrs` to avoid it) or behind a proxy (set `no_proxy_exclude_workers: true` to avoid it).
+This lets you add a node while a worker node is down, as long as the control plane and etcd nodes have cached facts.
+
 ### 3) Remove an old node with remove-node.yml
 
 With the old node still in the inventory, run `remove-node.yml`. You need to pass `-e node=NODE_NAME` to the playbook to limit the execution to the node being removed.

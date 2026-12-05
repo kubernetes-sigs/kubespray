@@ -27,12 +27,21 @@ kubelet_systemd_hardening: false
 # Kubelet service dependencies other than container runtime
 kubelet_systemd_wants_dependencies: []
 
+# CIDRs covering the addresses of all the cluster nodes, used for kubelet_secure_addresses
+# in place of each node's IPs. When set, operations with '--limit' don't need cached facts
+# of the excluded nodes for it.
+kube_node_cidrs: []
+
 # List of secure IPs for kubelet
 # don't forget ipv6 addresses for dualstack(because "main_ip" prioritizes ipv4)
 kube_node_addresses: >-
+  {%- if kube_node_cidrs | length > 0 -%}
+    {{ kube_node_cidrs | join(' ') }}
+  {%- else -%}
   {%- for host in (groups['k8s_cluster'] | union(groups['etcd'])) -%}
     {{ hostvars[host]['main_ips'] | join(' ') }}{{ ' ' if not loop.last else '' }}
   {%- endfor -%}
+  {%- endif -%}
 kubelet_secure_addresses: "localhost link-local {{ kube_pods_subnets | regex_replace(',', ' ') }} {{ kube_node_addresses }}"
 
 # Reserve this space for kube resources

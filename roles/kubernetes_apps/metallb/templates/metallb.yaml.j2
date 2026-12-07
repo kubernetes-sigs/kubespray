@@ -1940,6 +1940,18 @@ metadata:
   name: {{ metallb_namespace }}:controller
 rules:
 - apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+- apiGroups:
   - ""
   resources:
   - services
@@ -2052,6 +2064,18 @@ metadata:
     app: metallb
   name: {{ metallb_namespace }}:speaker
 rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
 - apiGroups:
   - metallb.io
   resources:
@@ -2210,6 +2234,7 @@ spec:
       annotations:
         prometheus.io/port: '{{ metallb_port }}'
         prometheus.io/scrape: 'true'
+        prometheus.io/scheme: 'https'
       labels:
         app: metallb
         component: controller
@@ -2267,9 +2292,10 @@ spec:
         - mountPath: /tmp/k8s-webhook-server/serving-certs
           name: cert
           readOnly: true
-{% if metallb_config.controller is defined and metallb_config.controller.tolerations is defined %}
+{% set controller_tolerations = metallb_controller_tolerations + (metallb_config.controller.tolerations | default([])) -%}
+{% if controller_tolerations %}
       tolerations:
-        {{ metallb_config.controller.tolerations | to_nice_yaml(indent=2) | indent(width=8) }}
+        {{ controller_tolerations | to_nice_yaml(indent=2) | indent(width=8) }}
 {%- endif %}
       nodeSelector:
         {{ metallb_controller_nodeselector | to_nice_yaml | indent(width=8) -}}
@@ -2307,6 +2333,7 @@ spec:
       annotations:
         prometheus.io/port: '{{ metallb_port }}'
         prometheus.io/scrape: 'true'
+        prometheus.io/scheme: 'https'
       labels:
         app: metallb
         component: speaker

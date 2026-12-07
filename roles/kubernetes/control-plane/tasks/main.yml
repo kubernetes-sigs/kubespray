@@ -26,6 +26,7 @@
 - name: Slurp current kube-apiserver manifest
   slurp:
     src: "{{ kube_manifest_dir }}/kube-apiserver.yaml"
+    armor: false
   register: kube_apiserver_manifest
   failed_when: false
   when: kube_apiserver_use_authentication_config_file or kube_apiserver_use_authorization_config_file
@@ -42,7 +43,7 @@
     content: "{{ authn_config | to_nice_yaml(indent=2, sort_keys=false) }}"
     dest: "{{ item }}"
     mode: "0640"
-  loop: "{{ [kube_apiserver_authentication_config_path] + ([kube_apiserver_authentication_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authentication_config_legacy_path in (kube_apiserver_manifest.content | b64decode)) else []) }}"
+  loop: "{{ [kube_apiserver_authentication_config_path] + ([kube_apiserver_authentication_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authentication_config_legacy_path in kube_apiserver_manifest.content) else []) }}"
   vars:
     authn_config:
       apiVersion: apiserver.config.k8s.io/{{ kube_apiserver_authentication_config_api_version }}
@@ -63,7 +64,7 @@
     content: "{{ authz_config | to_nice_yaml(indent=2, sort_keys=false) }}"
     dest: "{{ item }}"
     mode: "0640"
-  loop: "{{ [kube_apiserver_authorization_config_path] + ([kube_apiserver_authorization_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authorization_config_legacy_path in (kube_apiserver_manifest.content | b64decode)) else []) }}"
+  loop: "{{ [kube_apiserver_authorization_config_path] + ([kube_apiserver_authorization_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authorization_config_legacy_path in kube_apiserver_manifest.content) else []) }}"
   vars:
     authz_config:
       apiVersion: apiserver.config.k8s.io/{{ kube_apiserver_authorization_config_api_version }}
@@ -143,6 +144,7 @@
 - name: Slurp kube-apiserver manifest rendered by kubeadm
   slurp:
     src: "{{ kube_manifest_dir }}/kube-apiserver.yaml"
+    armor: false
   register: kube_apiserver_manifest
   when: kube_apiserver_use_authentication_config_file or kube_apiserver_use_authorization_config_file
 
@@ -157,7 +159,7 @@
   when:
     - kube_apiserver_use_authentication_config_file
     - authn_config_file != kube_apiserver_authentication_config_path
-    - authn_config_file not in (kube_apiserver_manifest.content | b64decode)
+    - authn_config_file not in kube_apiserver_manifest.content
 
 - name: Cleanup unused AuthorizationConfiguration files
   file:
@@ -169,7 +171,7 @@
   when:
     - kube_apiserver_use_authorization_config_file
     - authz_config_file != kube_apiserver_authorization_config_path
-    - authz_config_file not in (kube_apiserver_manifest.content | b64decode)
+    - authz_config_file not in kube_apiserver_manifest.content
 
 - name: Install script to renew K8S control plane certificates
   copy:

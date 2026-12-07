@@ -344,12 +344,14 @@ the files in the old location are still written on control plane nodes whose kub
 manifest references them. Control plane nodes joined in the meantime use the old mounts as well,
 because kubeadm renders them from the ClusterConfiguration stored in the `kubeadm-config` ConfigMap.
 
-To switch to the new mounts, run `upgrade-cluster.yml` once with the current `kube_version`.
-It uploads the new ClusterConfiguration and regenerates the kube-apiserver manifest on one
-control plane node at a time:
+To switch to the new mounts, refresh the facts cache for all nodes, then run `upgrade-cluster.yml`
+on the control plane with the current `kube_version`. It uploads the new ClusterConfiguration, then
+drains one control plane node at a time and regenerates its kube-apiserver manifest. Worker nodes
+do not need this migration, and the limit avoids draining them:
 
 ```ShellSession
-ansible-playbook -i inventory/mycluster/hosts.yml -b upgrade-cluster.yml
+ansible-playbook -i inventory/mycluster/hosts.yml -b playbooks/facts.yml
+ansible-playbook -i inventory/mycluster/hosts.yml -b upgrade-cluster.yml --limit kube_control_plane
 ```
 
 Then check that the stored ClusterConfiguration and the manifest on every control plane node

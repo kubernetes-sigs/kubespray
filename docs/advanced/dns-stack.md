@@ -147,6 +147,27 @@ coredns_default_zone_cache_block: |
   }
 ```
 
+### NodeLocal DNS default zone cache plugin
+
+The equivalent for the NodeLocal DNS cache is `nodelocaldns_default_zone_cache_block`.
+It configures the `.:53` server block, which is the one that forwards to
+`upstream_dns_servers`, so it governs how external lookups behave when the upstream
+resolvers are slow or unreachable. It applies to both `Corefile` and `Corefile-second`.
+
+An example value to keep answering from expired cache entries for up to an hour when no
+upstream responds, refreshing them in the background:
+
+```yaml
+nodelocaldns_default_zone_cache_block: |
+  cache 30 {
+    serve_stale 1h immediate
+  }
+```
+
+This does not affect the other zones. The cluster zone and the reverse zones have their
+own cache configuration, and blocks declared in `nodelocaldns_external_zones` take a
+`cache` key of their own.
+
 ### Handle old/extra dns_domains
 
 If you need to change the dns_domain of your cluster for whatever reason (switching to or from `cluster.local` for example),

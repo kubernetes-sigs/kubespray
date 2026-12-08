@@ -56,7 +56,7 @@ You need to `kubectl exec -it ...` into a kube-router container to use these, se
 ## Kube-router configuration
 
 You can change the default configuration by overriding `kube_router_...` variables
-(as found at `roles/network_plugin/kube-router/defaults/main.yml`),
+(as found at `roles/network_plugin/kube_router/defaults/main.yml`),
 these are named to follow `kube-router` command-line options as per
 <https://www.kube-router.io/docs/user-guide/#try-kube-router-with-cluster-installers>.
 

@@ -45,6 +45,17 @@
   include_tasks: refresh_config.yml
   when: ('etcd' in group_names)
 
+- name: Configure | Validate host etcd I/O scheduling settings
+  assert:
+    that:
+      - etcd_io_scheduling_class is none or etcd_io_scheduling_class in ['realtime', 'best-effort', 'idle']
+      - etcd_io_scheduling_priority is none or etcd_io_scheduling_priority | string in ['0', '1', '2', '3', '4', '5', '6', '7']
+    fail_msg: "Set an etcd I/O scheduling class of realtime, best-effort, or idle and a priority between 0 and 7."
+  when:
+    - "'etcd' in group_names"
+    - etcd_deployment_type == 'host'
+    - etcd_io_scheduling_class is not none or etcd_io_scheduling_priority is not none
+
 - name: Configure | Copy etcd.service systemd file
   template:
     src: "etcd-{{ etcd_deployment_type }}.service.j2"

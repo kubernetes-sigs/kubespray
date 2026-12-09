@@ -110,7 +110,7 @@ Note:
 <!-- BEGIN ANSIBLE MANAGED BLOCK -->
 
 - Core
-  - [kubernetes](https://github.com/kubernetes/kubernetes) 1.37.3
+  - [kubernetes](https://github.com/kubernetes/kubernetes) 1.37.4
   - [etcd](https://github.com/etcd-io/etcd) 3.7.4
   - [docker](https://www.docker.com/) 28.3
   - [containerd](https://containerd.io/) 2.3.7

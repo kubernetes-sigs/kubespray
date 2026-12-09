@@ -162,6 +162,13 @@ class KubeManager(object):
                 msg='error running kubectl (%s) command: %s' % (' '.join(args), str(exc)))
         return out.splitlines()
 
+    @staticmethod
+    def is_changed(lines):
+        """kubectl prints one "<resource> <verb>" line per object; anything
+        other than "unchanged" means the cluster state was modified."""
+        return any(line.strip() and not line.rstrip().endswith('unchanged')
+                   for line in lines)
+
     def _execute_nofail(self, cmd):
         args = self.base_cmd + cmd
         rc, out, err = self.module.run_command(args)
@@ -328,8 +335,6 @@ def main():
         ),
     )
 
-    changed = False
-
     manager = KubeManager(module)
     state = module.params.get('state')
     if state == 'present':
@@ -349,13 +354,13 @@ def main():
 
     elif state == 'exists':
         result = manager.exists()
-        module.exit_json(changed=changed,
+        module.exit_json(changed=False,
                      msg='%s' % result)
 
     else:
         module.fail_json(msg='Unrecognized state %s.' % state)
 
-    module.exit_json(changed=changed,
+    module.exit_json(changed=manager.is_changed(result),
                      msg='success: %s' % (' '.join(result))
                      )
 

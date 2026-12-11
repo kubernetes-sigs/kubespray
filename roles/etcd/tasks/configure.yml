@@ -45,17 +45,6 @@
   include_tasks: refresh_config.yml
   when: ('etcd' in group_names)
 
-- name: Configure | Validate host etcd I/O scheduling settings
-  assert:
-    that:
-      - etcd_io_scheduling_class is none or etcd_io_scheduling_class in ['realtime', 'best-effort', 'idle']
-      - etcd_io_scheduling_priority is none or etcd_io_scheduling_priority | string in ['0', '1', '2', '3', '4', '5', '6', '7']
-    fail_msg: "Set an etcd I/O scheduling class of realtime, best-effort, or idle and a priority between 0 and 7."
-  when:
-    - "'etcd' in group_names"
-    - etcd_deployment_type == 'host'
-    - etcd_io_scheduling_class is not none or etcd_io_scheduling_priority is not none
-
 - name: Configure | Copy etcd.service systemd file
   template:
     src: "etcd-{{ etcd_deployment_type }}.service.j2"
@@ -65,6 +54,7 @@
     # FIXME: check that systemd version >= 250 (factory-reset.target was introduced in that release)
     # Remove once we drop support for systemd < 250
     validate: "sh -c '[ -f /usr/bin/systemd/system/factory-reset.target ] || exit 0 && systemd-analyze verify %s:etcd-{{ etcd_deployment_type }}.service'"
+  notify: Restart etcd
   when:
     - ('etcd' in group_names)
     - etcd_cluster_setup
@@ -78,6 +68,7 @@
     validate: "sh -c '[ -f /usr/bin/systemd/system/factory-reset.target ] || exit 0 && systemd-analyze verify %s:etcd-events-{{ etcd_deployment_type }}.service'"
     # FIXME: check that systemd version >= 250 (factory-reset.target was introduced in that release)
     # Remove once we drop support for systemd < 250
+  notify: Restart etcd-events
   when:
     - ('etcd' in group_names)
     - etcd_events_cluster_setup

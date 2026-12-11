@@ -53,7 +53,19 @@ To fully override metrics exposition URLs, define it in the inventory with:
 etcd_listen_metrics_urls: "http://0.0.0.0:2381"
 ```
 
-## Experimental I/O scheduling for host etcd
+If you choose to expose metrics on specific node IPs (for example `10.141.4.22`, `10.141.4.23`, `10.141.4.24`) in `etcd_listen_metrics_urls`,
+you can configure kube-prometheus-stack to scrape those endpoints directly with:
+
+```yaml
+kubeEtcd:
+  enabled: true
+  endpoints:
+    - 10.141.4.22
+    - 10.141.4.23
+    - 10.141.4.24
+```
+
+## I/O scheduling for host etcd
 
 Set the following inventory variables to configure the systemd I/O scheduling
 class and priority for host etcd and, if enabled, its events cluster.
@@ -67,15 +79,3 @@ The class can be `realtime`, `best-effort`, or `idle`. For `realtime` and
 `best-effort`, the priority ranges from 0 (highest) to 7 (lowest). Each
 option defaults to unset and leaves its systemd default in place. These
 options apply when `etcd_deployment_type` is `host`.
-
-If you choose to expose metrics on specific node IPs (for example `10.141.4.22`, `10.141.4.23`, `10.141.4.24`) in `etcd_listen_metrics_urls`,
-you can configure kube-prometheus-stack to scrape those endpoints directly with:
-
-```yaml
-kubeEtcd:
-  enabled: true
-  endpoints:
-    - 10.141.4.22
-    - 10.141.4.23
-    - 10.141.4.24
-```

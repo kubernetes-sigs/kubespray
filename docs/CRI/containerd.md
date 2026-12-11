@@ -73,6 +73,8 @@ In kubespray, the default runtime name is "runc", and it can be configured with 
 containerd_runc_runtime:
   name: runc
   type: "io.containerd.runc.v2"
+  extra_args:
+    cgroup_writable: true
   options:
     Root: ""
     SystemdCgroup: "false"

@@ -40,7 +40,7 @@
     - node-{{ inventory_hostname }}.pem
     - node-{{ inventory_hostname }}-key.pem
 
-- name: "Check_certs | Set 'gen_certs' to true if expected certificates are not on the first etcd node(1/2)"
+- name: "Check_certs | Set 'gen_certs' to true if expected certificates are not on the first etcd node"
   set_fact:
     gen_certs: true
   when: force_etcd_cert_refresh or not item in etcdcert_master.files | map(attribute='path') | list
@@ -50,22 +50,7 @@
     expected_files: >-
       {{ [etcd_cert_dir ~ '/ca.pem']
       + [etcd_cert_dir ~ '/admin-', etcd_cert_dir ~ '/member-'] | product(groups['etcd'], ['.pem', '-key.pem']) | map('join') | list
-      + [etcd_cert_dir ~ '/node-'] | product(groups['kube_control_plane'], ['.pem', '-key.pem']) | map('join') | list }}
-
-- name: "Check_certs | Set 'gen_certs' to true if expected certificates are not on the first etcd node(2/2)"
-  set_fact:
-    gen_certs: true
-  run_once: true
-  with_items: "{{ expected_files }}"
-  vars:
-    expected_files: >-
-      {{ [etcd_cert_dir ~ '/ca.pem']
-      + [etcd_cert_dir ~ '/admin-', etcd_cert_dir ~ '/member-'] | product(groups['etcd'], ['.pem', '-key.pem']) | map('join') | list
-      + [etcd_cert_dir ~ '/node-'] | product(groups['k8s_cluster'] | unique | sort, ['.pem', '-key.pem']) | map('join') | list }}
-  when:
-    - kube_network_plugin in ["calico", "flannel", "cilium"] or cilium_deploy_additionally
-    - kube_network_plugin != "calico" or calico_datastore == "etcd"
-    - force_etcd_cert_refresh or not item in etcdcert_master.files | map(attribute='path') | list
+      + [etcd_cert_dir ~ '/node-'] | product(etcd_node_cert_hosts | unique | sort, ['.pem', '-key.pem']) | map('join') | list }}
 
 - name: "Check_certs | Set 'gen_*_certs' groups to track which nodes needs to have certs generated on first etcd node"
   vars:

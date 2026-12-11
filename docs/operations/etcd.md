@@ -64,3 +64,18 @@ kubeEtcd:
     - 10.141.4.23
     - 10.141.4.24
 ```
+
+## I/O scheduling for host etcd
+
+Set the following inventory variables to configure the systemd I/O scheduling
+class and priority for host etcd and, if enabled, its events cluster.
+
+```yaml
+etcd_io_scheduling_class: best-effort
+etcd_io_scheduling_priority: 0
+```
+
+The class can be `realtime`, `best-effort`, or `idle`. For `realtime` and
+`best-effort`, the priority ranges from 0 (highest) to 7 (lowest). Each
+option defaults to unset and leaves its systemd default in place. These
+options apply when `etcd_deployment_type` is `host`.

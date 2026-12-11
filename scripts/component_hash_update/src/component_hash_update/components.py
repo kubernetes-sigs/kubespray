@@ -12,6 +12,11 @@ infos = {
         "graphql_id": "R_kgDOA87D0g",
         "binary": True,
     },
+    "cilium_chart": {
+        "binary": True,
+        "url": "https://helm.cilium.io/cilium-{version}.tgz",
+        "graphql_id": "R_kgDOAt4Wtw",
+    },
     "ciliumcli_binary": {
         "url": "https://github.com/cilium/cilium-cli/releases/download/v{version}/cilium-{os}-{arch}.tar.gz.sha256sum",
         "graphql_id": "R_kgDOE0nmLg",

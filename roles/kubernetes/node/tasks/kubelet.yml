@@ -18,6 +18,40 @@
     - kubelet
     - kubeadm
 
+- name: Configure systemd-logind for kubelet graceful node shutdown
+  when:
+    - ansible_os_family == "Debian"
+    - kubelet_logind_inhibit_delay | string | length > 0
+    # A grace period of 0 disables graceful node shutdown, so logind is left alone then.
+    - (kubelet_shutdown_grace_period | string | regex_replace('[^0-9]', '') | int) > 0
+  tags:
+    - kubelet
+  block:
+    - name: Ensure systemd-logind drop-in directory exists
+      file:
+        path: /etc/systemd/logind.conf.d
+        state: directory
+        mode: "0755"
+      tags:
+        - kubelet
+
+    # Same file name as the unattended-upgrades drop-in under /usr/lib/systemd, so this one wins
+    # the merge and survives package upgrades.
+    - name: Override the logind inhibit delay
+      copy:
+        dest: /etc/systemd/logind.conf.d/unattended-upgrades-logind-maxdelay.conf
+        content: |
+          [Login]
+          # Managed by Kubespray. Kubelet starts its node shutdown manager only when this is at
+          # least shutdownGracePeriod ({{ kubelet_shutdown_grace_period }}).
+          InhibitDelayMaxSec={{ kubelet_logind_inhibit_delay }}
+        mode: "0644"
+      notify:
+        - Node | reload systemd-logind
+        - Kubelet | restart kubelet
+      tags:
+        - kubelet
+
 - name: Write kubelet config file
   template:
     src: "kubelet-config.{{ kubeletConfig_api_version }}.yaml.j2"

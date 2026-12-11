@@ -1,0 +1,50 @@
+---
+# Runs under host_pinned in graceful_rolling: nothing here may be
+# cluster-scoped. See docs/developers/upgrade-slots.md before adding a role.
+
+- name: Cordon and drain the node
+  import_role:
+    name: upgrade/pre_upgrade
+  tags: pre-upgrade
+
+- name: Upgrade the operating system packages
+  import_role:
+    name: upgrade/system_upgrade
+  tags: system-upgrade
+
+- name: Download artifacts again after the system upgrade rebooted
+  import_role:
+    name: download
+  tags: download
+  when: "system_upgrade and system_upgrade_reboot != 'never' and not skip_downloads"
+
+- name: Upgrade the container engine
+  import_role:
+    name: container-engine
+  tags: container-engine
+  when: deploy_container_engine
+
+- name: Upgrade the kubelet
+  import_role:
+    name: kubernetes/node
+  tags: node
+
+- name: Upgrade the node with kubeadm
+  import_role:
+    name: kubernetes/kubeadm
+  tags: kubeadm
+
+- name: Apply the node labels
+  import_role:
+    name: kubernetes/node-label
+  tags: node-label
+
+- name: Apply the node taints
+  import_role:
+    name: kubernetes/node-taint
+  tags: node-taint
+
+- name: Uncordon the node
+  import_role:
+    name: upgrade/post_upgrade
+  tags: post-upgrade

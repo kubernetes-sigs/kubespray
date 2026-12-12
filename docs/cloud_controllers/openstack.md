@@ -4,12 +4,10 @@
 
 Kubespray has been tested on a number of OpenStack Public Clouds including (in alphabetical order):
 
-- [Auro](https://auro.io/)
 - [Betacloud](https://www.betacloud.io/)
 - [CityCloud](https://www.citycloud.com/)
 - [DreamHost](https://www.dreamhost.com/cloud/computing/)
 - [ELASTX](https://elastx.se/)
-- [EnterCloudSuite](https://www.entercloudsuite.com/)
 - [FugaCloud](https://fuga.cloud/)
 - [Infomaniak](https://infomaniak.com)
 - [Open Telekom Cloud](https://cloud.telekom.de/) : requires to set the variable `wait_for_floatingip = "true"` in your cluster.tfvars
@@ -106,7 +104,7 @@ First you will need the ids of your OpenStack instances that will run kubernetes
   | 725cd548-6ea3-426b-baaa-e7306d3c8052 | k8s-2  | fba478440cb2444a9e5cf03717eb5d6f | ACTIVE | Running     |
   ```
 
-Then you can use the instance ids to find the connected [neutron](https://wiki.openstack.org/wiki/Neutron) ports (though they are now configured through using OpenStack):
+Then you can use the instance ids to find the connected [neutron](https://docs.openstack.org/neutron/latest/) ports (though they are now configured through using OpenStack):
 
   ```bash
   openstack port list -c id -c device_id --project YOUR_PROJECT

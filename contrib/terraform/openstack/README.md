@@ -15,12 +15,10 @@ network plugins like Calico), see the [main OpenStack documentation](../../../do
 
 ### Known compatible public clouds
 
-- [Auro](https://auro.io/)
 - [Betacloud](https://www.betacloud.io/)
 - [CityCloud](https://www.citycloud.com/)
 - [DreamHost](https://www.dreamhost.com/cloud/computing/)
 - [ELASTX](https://elastx.se/)
-- [EnterCloudSuite](https://www.entercloudsuite.com/)
 - [FugaCloud](https://fuga.cloud/)
 - [Open Telekom Cloud](https://cloud.telekom.de/)
 - [OVH](https://www.ovh.com/)
@@ -716,18 +714,6 @@ $ kubectl config use-context default-system
 
 ```ShellSession
 kubectl version
-```
-
-## GlusterFS
-
-GlusterFS is not deployed by the standard `cluster.yml` playbook, see the
-[GlusterFS playbook documentation](../../network-storage/glusterfs/README.md)
-for instructions.
-
-Basically you will install Gluster as
-
-```ShellSession
-ansible-playbook --become -i inventory/$CLUSTER/hosts ./contrib/network-storage/glusterfs/glusterfs.yml
 ```
 
 ## Relevant Resources

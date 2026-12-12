@@ -77,23 +77,139 @@
     - { role: network_plugin, tags: network }
     - { role: kubernetes-apps/policy_controller, tags: policy-controller }
 
-- name: Finally handle worker upgrades, based on given batch size
+- name: Validate the worker upgrade settings
   hosts: kube_node:calico_rr:!kube_control_plane
+  gather_facts: false
+  any_errors_fatal: true
+  environment: "{{ proxy_disable_env }}"
+  roles:
+    - { role: kubespray_defaults }
+  tasks:
+    # Per host, not run_once: a typo in one group's vars would otherwise leave
+    # that node in no worker play and skip it silently.
+    - name: Check upgrade_strategy is a known value
+      assert:
+        that: upgrade_strategy in ['linear', 'graceful_rolling']
+        fail_msg: >-
+          upgrade_strategy is '{{ upgrade_strategy }}', expected 'linear' or
+          'graceful_rolling'. See docs/operations/upgrade-strategies.md.
+
+    - name: Check the preconditions of the graceful_rolling strategy
+      when: upgrade_strategy == 'graceful_rolling'
+      block:
+        # Both default to false in roles this play does not load.
+        - name: Check that no interactive pause is configured
+          assert:
+            that:
+              - not (upgrade_node_confirm | default(false) | bool)
+              - not (upgrade_node_post_upgrade_confirm | default(false) | bool)
+            fail_msg: >-
+              upgrade_node_confirm and upgrade_node_post_upgrade_confirm need
+              upgrade_strategy=linear. Under graceful_rolling several nodes
+              upgrade at once, so their prompts cannot be answered in order.
+
+        - name: Check that the download role stays node-local
+          assert:
+            that:
+              - not (download_run_once | bool)
+              - not (download_localhost | bool)
+              - not (download_force_cache | bool)
+            fail_msg: >-
+              system_upgrade pulls the download role into the rolling worker
+              play, where its run_once tasks would execute on every node at
+              once. Set download_run_once, download_localhost and
+              download_force_cache to false, or use upgrade_strategy=linear.
+          when: system_upgrade | bool and system_upgrade_reboot != 'never' and not skip_downloads
+
+    # A templated strategy: keyword cannot see group_vars, so each strategy
+    # gets its own play. See docs/developers/upgrade-slots.md.
+    - name: Sort the workers into a group per upgrade strategy
+      group_by:
+        key: "_kubespray_upgrade_{{ upgrade_strategy }}"
+
+# The & keeps inventory order; the group_by group alone is in completion order.
+- name: Finally handle worker upgrades, based on given batch size
+  hosts: kube_node:calico_rr:!kube_control_plane:&_kubespray_upgrade_linear
   gather_facts: false
   any_errors_fatal: "{{ kubespray_any_errors_fatal | default(true) }}"
   environment: "{{ proxy_disable_env }}"
   serial: "{{ serial | default('20%') }}"
   roles:
     - { role: kubespray_defaults }
-    - { role: upgrade/pre_upgrade, tags: pre-upgrade }
-    - { role: upgrade/system_upgrade, tags: system-upgrade }
-    - { role: download, tags: download, when: "system_upgrade and system_upgrade_reboot != 'never' and not skip_downloads" }
-    - { role: container-engine, tags: "container-engine", when: deploy_container_engine }
-    - { role: kubernetes/node, tags: node }
-    - { role: kubernetes/kubeadm, tags: kubeadm }
-    - { role: kubernetes/node-label, tags: node-label }
-    - { role: kubernetes/node-taint, tags: node-taint }
-    - { role: upgrade/post_upgrade, tags: post-upgrade }
+    - { role: upgrade/worker }
+
+# host_pinned runs each node through the play independently; the window is
+# enforced by acquire_upgrade_slot. any_errors_fatal is ignored here, hence
+# upgrade_abort_on_failure.
+- name: Handle worker upgrades in a sliding window
+  hosts: kube_node:calico_rr:!kube_control_plane:&_kubespray_upgrade_graceful_rolling
+  gather_facts: false
+  any_errors_fatal: "{{ kubespray_any_errors_fatal | default(true) }}"
+  environment: "{{ proxy_disable_env }}"
+  strategy: host_pinned
+  roles:
+    - { role: kubespray_defaults }
+  tasks:
+    - name: Upgrade the node while holding an upgrade slot
+      block:
+        - name: Acquire an upgrade slot
+          acquire_upgrade_slot:
+            concurrency: "{{ upgrade_node_concurrency }}"
+            per_group: "{{ upgrade_per_group_concurrency }}"
+            # _all: failed hosts must not shrink the percentage denominator.
+            total_hosts: "{{ ansible_play_hosts_all | length }}"
+            poll_interval: "{{ upgrade_slot_poll_interval }}"
+            lease_ttl: "{{ upgrade_slot_lease_ttl }}"
+            timeout: "{{ upgrade_slot_timeout }}"
+            abort_on_failure: "{{ upgrade_abort_on_failure }}"
+          tags: always
+
+        - name: Upgrade the node
+          import_role:
+            name: upgrade/worker
+
+        # Services must restart before the next node starts draining.
+        - name: Run the node's pending handlers before releasing the slot
+          meta: flush_handlers
+
+      # Only rescue: exposes ansible_failed_task. Unreachable hosts skip
+      # rescue: and always:, the upgrade_slots callback covers them.
+      rescue:
+        - name: Record that this node failed its upgrade
+          release_upgrade_slot:
+            mark_failed: true
+            task: "{{ ansible_failed_task.name | default('unknown') }}"
+            reason: "{{ ansible_failed_result.msg | default('') }}"
+          tags: always
+
+        # A completed rescue: would count the node as recovered.
+        - name: Fail the node again now that the failure has been recorded
+          fail:
+            msg: >-
+              Upgrade of {{ inventory_hostname }} failed in task
+              '{{ ansible_failed_task.name | default('unknown') }}'.
+          tags: always
+      always:
+        - name: Release the upgrade slot
+          release_upgrade_slot:
+          tags: always
+
+# Cluster-scoped run_once tasks, kept out of the worker plays and run once here.
+- name: Point kube-proxy at the right API server endpoint
+  hosts: kube_node:calico_rr:!kube_control_plane
+  gather_facts: false
+  any_errors_fatal: "{{ kubespray_any_errors_fatal | default(true) }}"
+  environment: "{{ proxy_disable_env }}"
+  roles:
+    - { role: kubespray_defaults }
+  tasks:
+    - name: Patch the kube-proxy kubeconfig for the cluster
+      import_role:
+        name: kubernetes/kubeadm
+        tasks_from: kube_proxy_kubeconfig
+      tags:
+        - kubeadm
+        - kube-proxy
 
 - name: Patch Kubernetes for Windows
   hosts: kube_control_plane[0]

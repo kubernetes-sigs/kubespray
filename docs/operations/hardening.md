@@ -111,6 +111,10 @@ kubelet_systemd_hardening: true
 # to specify the IP from which the kubelet
 # will receive the packets.
 kubelet_secure_addresses: "localhost link-local {{ kube_pods_subnet }} 192.168.10.110 192.168.10.111 192.168.10.112"
+# Alternatively, keep the default kubelet_secure_addresses and give the CIDRs of
+# your nodes instead of their IPs, so '--limit' runs don't need the facts of
+# every node.
+# kube_node_cidrs: ["192.168.10.0/24"]
 
 # additional configurations
 kube_owner: root

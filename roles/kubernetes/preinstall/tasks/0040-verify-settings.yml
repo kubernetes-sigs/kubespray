@@ -3,12 +3,22 @@
   vars:
     uncached_hosts: "{{ hostvars | dict2items | selectattr('value.ansible_default_ipv6', 'undefined') | selectattr('value.ansible_default_ipv4', 'undefined') | map(attribute='key') }}"
     excluded_hosts: "{{ groups['k8s_cluster'] | difference(query('inventory_hostnames', ansible_limit)) }}"
+    # Facts of excluded worker nodes are only read for the kubelet hardening addresses and for no_proxy
+    worker_facts_needed: >-
+      {{ (kubelet_systemd_hardening | default(false) and kube_node_cidrs | default([]) | length == 0)
+         or ((http_proxy is defined or https_proxy is defined) and no_proxy is not defined
+             and not no_proxy_exclude_workers | default(false)) }}
+    hosts_needing_facts: >-
+      {{ excluded_hosts if worker_facts_needed | bool
+         else excluded_hosts | intersect(groups['kube_control_plane'] | union(groups['etcd']) | union(groups['calico_rr'] | default([]))) }}
   assert:
-    that: uncached_hosts | intersect(excluded_hosts) == []
+    that: uncached_hosts | intersect(hosts_needing_facts) == []
     fail_msg: |
       Kubespray does not support '--limit' without a populated facts cache for the excluded hosts.
       Please run the facts.yml playbook first without '--limit'.
-      The following excluded hosts are not cached: {{ uncached_hosts | intersect(excluded_hosts) }}
+      The following excluded hosts are not cached: {{ uncached_hosts | intersect(hosts_needing_facts) }}
+      Excluded worker nodes don't need cached facts when kubelet_systemd_hardening is off or kube_node_cidrs is set,
+      and no proxy is used, no_proxy is set or no_proxy_exclude_workers is true.
   run_once: true
   when:
     - ansible_limit is defined

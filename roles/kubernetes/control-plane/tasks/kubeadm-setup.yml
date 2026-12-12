@@ -193,6 +193,33 @@
     - inventory_hostname == first_kube_control_plane
     - kubeadm_already_run.stat.exists
 
+# kubeadm join --control-plane uses controlPlaneEndpoint from this ConfigMap
+# for the admin.conf and the apiserver cert of the new node
+- name: Kubeadm | Update controlPlaneEndpoint in kubeadm-config ConfigMap
+  when:
+    - inventory_hostname == first_kube_control_plane
+    - kubeadm_already_run.stat.exists
+  block:
+    - name: Kubeadm | Get ClusterConfiguration from kubeadm-config ConfigMap
+      command: "{{ kubectl }} -n kube-system get configmap kubeadm-config -o jsonpath={.data.ClusterConfiguration}"
+      register: kubeadm_config_cm
+      changed_when: false
+
+    - name: Kubeadm | Get local kubeadm config
+      slurp:
+        src: "{{ kube_config_dir }}/kubeadm-config.yaml"
+        armor: false
+      register: kubeadm_config_local
+
+    - name: Kubeadm | Upload ClusterConfiguration when controlPlaneEndpoint changes
+      command: "{{ bin_dir }}/kubeadm init phase upload-config kubeadm --config={{ kube_config_dir }}/kubeadm-config.yaml"
+      vars:
+        _cm_endpoint: "{{ (kubeadm_config_cm.stdout | from_yaml).controlPlaneEndpoint | default('') }}"
+        _local_endpoint: >-
+          {{ (kubeadm_config_local.content | from_yaml_all
+          | selectattr('kind', 'equalto', 'ClusterConfiguration') | first).controlPlaneEndpoint }}
+      when: _cm_endpoint != _local_endpoint
+
   # TODO: Remove --skip-phases from command when v1beta4 UpgradeConfiguration supports skipPhases
 - name: Kubeadm | Initialize first control plane node
   when: inventory_hostname == first_kube_control_plane and not kubeadm_already_run.stat.exists

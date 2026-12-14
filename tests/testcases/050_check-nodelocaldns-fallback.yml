@@ -1,0 +1,37 @@
+---
+- name: Check nodelocaldns ClusterIP interception and CoreDNS fallback
+  vars:
+    dns_lookup: "{{ kubectl }} exec dns-check -- nslookup kubernetes.default.svc.{{ dns_domain }}"
+  block:
+    - name: Start a pod for DNS lookups
+      command: "{{ kubectl }} run dns-check --restart=Never --image=registry.k8s.io/e2e-test-images/busybox:1.36.1-1 -- sleep 3600"
+      changed_when: true
+
+    - name: Wait for the pod to be ready
+      command: "{{ kubectl }} wait --for=condition=Ready pod/dns-check --timeout=180s"
+      changed_when: false
+
+    # CoreDNS can answer directly before node-cache installs its interception rules.
+    - name: Check that node-cache receives lookups on the ClusterIP
+      shell: |
+        set -eo pipefail
+        {{ dns_lookup }}
+        node_ip=$({{ kubectl }} get pod dns-check -o jsonpath='{.status.hostIP}')
+        if [[ "$node_ip" == *:* ]]; then node_ip="[$node_ip]"; fi
+        curl -fsS --max-time 5 "http://${node_ip}:{{ nodelocaldns_prometheus_port | default(9253) }}/metrics" |
+          awk -v server='server="dns://{{ skydns_server | ansible.utils.ipwrap }}:53"' '
+            /^coredns_dns_requests_total\{/ && index($0, server) && /type="(A|AAAA)"/ && $NF + 0 > 0 { found = 1 }
+            END { exit !found }'
+      args:
+        executable: /bin/bash
+      changed_when: false
+      retries: 3
+      delay: 5
+
+    - name: Stop nodelocaldns and wait for its pods to exit
+      command: "{{ kubectl }} -n kube-system delete daemonset nodelocaldns --cascade=foreground --timeout=120s"
+      changed_when: true
+
+    - name: Check that the same pod falls back to CoreDNS
+      command: "{{ dns_lookup }}"
+      changed_when: false

@@ -361,6 +361,58 @@ Things to know:
 * Because of `-skipteardown`, the `nodelocaldns` interface and iptables rules stay on the node if you disable
   nodelocaldns later. Remove them manually.
 
+### Nodelocal DNS with CoreDNS fallback (ClusterIP interception)
+
+With [NodeLocal DNSCache](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/) interception, kubelet
+sets the `kube-dns` ClusterIP as the sole cluster DNS address for pods. When NodeLocal DNS shuts down gracefully,
+queries go directly to CoreDNS without waiting for a resolver timeout. This fallback does not cover crashes or host DNS.
+
+```yaml
+enable_nodelocaldns: true
+nodelocaldns_bind_cluster_ip: true
+```
+
+#### Requirements and limitations
+
+* Run kube-proxy in `iptables` or `nftables` mode and use Kubespray-managed CoreDNS (`dns_mode: coredns`, `deploy_coredns: true`).
+  Do not skip the entire kubeadm `addon` phase or `addon/kube-proxy`.
+* IPVS (Kubespray's default) is unsupported because kube-proxy already binds the `kube-dns` ClusterIP to `kube-ipvs0`.
+  Switching kube-proxy modes can be difficult in production. To keep IPVS, consider
+  [`enable_nodelocaldns_fallback`](#nodelocal-dns-fallback).
+* CI tests interception only with Calico and kube-proxy in `nftables` mode. Cilium is not supported.
+  Other CNIs that handle ClusterIP traffic themselves, such as Kube-OVN with `enable-lb` or Antrea Proxy,
+  may route DNS queries directly to CoreDNS, bypassing the local cache even when kube-proxy is running.
+* Use node-cache 1.26.8 or later with `enableServiceLinks` enabled. `nodelocaldns_ip` and `skydns_server` must use the same IP family.
+* Disable `enable_nodelocaldns_secondary` and `enable_nodelocaldns_fallback`.
+* You can keep using the `kube-dns` ClusterIP (`skydns_server`) in `nodelocaldns_external_zones`.
+  In interception mode, Kubespray redirects DNS queries targeting that address on port 53 to `kube-dns-upstream`
+  to avoid forwarding loops.
+* If `kube-dns-upstream` is recreated with a new IP, run `kubectl -n kube-system rollout restart daemonset/nodelocaldns`.
+
+#### Migrating an existing cluster
+
+1. If using IPVS, migrate kube-proxy first and verify that `kube-ipvs0` is gone from every node.
+   Changing `kube_proxy_mode` in the inventory and running `cluster.yml` alone will not migrate kube-proxy.
+2. Follow the [fallback guidance](#nodelocal-dns-fallback) on private zones, rewrites and independent upstream resolvers.
+   Allow DNS traffic to the cluster DNS Service and CoreDNS pods in network policies.
+3. Apply the configuration above. After the rollout, recreate workload pods to pick up the new DNS address.
+   When disabling interception, recreate them again after the rollout to restore local caching.
+
+#### Disabling interception
+
+* Disable interception only when all `nodelocaldns` pods are ready. Otherwise, stale interception rules can break
+  DNS for both existing and new pods on affected nodes. To recover, re-enable interception, wait until all
+  `nodelocaldns` pods are ready, then follow the steps below to disable interception gracefully.
+* Before switching back to `nodelocaldns_bind_cluster_ip: false` or disabling NodeLocal DNS entirely, run
+  `kubectl -n kube-system delete daemonset nodelocaldns` and wait for all node-cache pods to exit gracefully.
+  This lets node-cache remove the rules for both addresses in its `-localip` list before deleting the dummy interface.
+  Setting `enable_nodelocaldns: false` alone does not remove the DaemonSet.
+* If node-cache was forcibly terminated, check each affected node for stale NOTRACK rules with
+  `iptables -t raw -S | grep 'NodeLocal DNS Cache: skip conntrack'`. Remove only rules matching `skydns_server`
+  by replacing the leading `-A` with `iptables -t raw -D` and running the resulting command. Use `ip6tables` for IPv6.
+* Run `ip addr show nodelocaldns` on each affected node. If the `kube-dns` ClusterIP is still present, remove it with
+  `ip addr del <ClusterIP>/<prefix> dev nodelocaldns` using the address and prefix shown.
+
 ## Limitations
 
 * Kubespray has yet ways to configure Kubedns addon to forward requests SkyDns can

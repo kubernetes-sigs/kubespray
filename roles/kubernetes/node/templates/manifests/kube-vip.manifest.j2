@@ -1,4 +1,7 @@
 # Inspired by https://github.com/kube-vip/kube-vip/blob/v1.0.3/pkg/kubevip/config_generator.go#L103
+{% set kube_vip_control_plane_health_check_address_normalized = kube_vip_control_plane_health_check_address | default('', true) | string | trim %}
+{% set kube_vip_control_plane_health_check_ca_path_normalized = kube_vip_control_plane_health_check_ca_path | default('', true) | string | trim %}
+{% set kube_vip_control_plane_health_check_ca_mounted = kube_vip_control_plane_health_check_address_normalized != '' and kube_vip_control_plane_health_check_ca_path_normalized != '' %}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -100,7 +103,6 @@ spec:
       value: {{ kube_vip_bgppeers | join(',')  | to_json }}
 {% endif %}
 {% endif %}
-{% set kube_vip_control_plane_health_check_address_normalized = kube_vip_control_plane_health_check_address | default('', true) | string | trim %}
 {% if kube_vip_control_plane_health_check_address_normalized %}
     - name: control_plane_health_check_address
       value: {{ kube_vip_control_plane_health_check_address_normalized | to_json }}
@@ -116,7 +118,6 @@ spec:
     - name: control_plane_health_check_failure_threshold
       value: {{ kube_vip_control_plane_health_check_failure_threshold | string | to_json }}
 {% endif %}
-{% set kube_vip_control_plane_health_check_ca_path_normalized = kube_vip_control_plane_health_check_ca_path | default('', true) | string | trim %}
 {% if kube_vip_control_plane_health_check_ca_path_normalized %}
     - name: control_plane_health_check_ca_path
       value: {{ kube_vip_control_plane_health_check_ca_path_normalized | to_json }}
@@ -161,6 +162,11 @@ spec:
     volumeMounts:
     - mountPath: /etc/kubernetes/admin.conf
       name: kubeconfig
+{% if kube_vip_control_plane_health_check_ca_mounted %}
+    - mountPath: {{ kube_vip_control_plane_health_check_ca_path_normalized | to_json }}
+      name: health-check-ca
+      readOnly: true
+{% endif %}
   hostAliases:
   - hostnames:
     - kubernetes
@@ -174,4 +180,10 @@ spec:
   - hostPath:
       path: /etc/kubernetes/{{kube_vip_admin_conf}}
     name: kubeconfig
+{% if kube_vip_control_plane_health_check_ca_mounted %}
+  - hostPath:
+      path: {{ kube_vip_control_plane_health_check_ca_path_normalized | to_json }}
+      type: File
+    name: health-check-ca
+{% endif %}
 status: {}

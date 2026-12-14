@@ -12,6 +12,9 @@ rendered and parsed without Ansible. The important properties are:
   deployments keep the exact same manifest;
 * the health check env vars are only emitted when the address is set, matching
   kube-vip, which enables the check through that single setting;
+* a configured CA path is mounted read-only into the pod, so kube-vip can
+  actually read it (the static pod only sees the host filesystem through
+  explicit mounts);
 * the rendered manifest is always valid YAML.
 """
 
@@ -149,6 +152,17 @@ def env_vars(rendered: str) -> dict[str, str]:
             manifest["spec"]["containers"][0]["env"]}
 
 
+def volume_mounts(rendered: str) -> dict[str, dict]:
+    manifest = yaml.safe_load(rendered)
+    return {m["name"]: m for m in
+            manifest["spec"]["containers"][0].get("volumeMounts", [])}
+
+
+def volumes(rendered: str) -> dict[str, dict]:
+    manifest = yaml.safe_load(rendered)
+    return {v["name"]: v for v in manifest["spec"].get("volumes", [])}
+
+
 def test_defaults_declare_health_check_variables() -> None:
     """Every new variable must exist in the role defaults, unset by default."""
     defaults = yaml.safe_load(DEFAULTS_FILE.read_text())
@@ -252,6 +266,73 @@ def test_health_check_produces_valid_manifest(bgp_enabled: bool) -> None:
     assert manifest["kind"] == "Pod"
     names = [e["name"] for e in manifest["spec"]["containers"][0]["env"]]
     assert names.count("control_plane_health_check_address") == 1
+
+
+def test_health_check_ca_path_is_mounted_into_pod() -> None:
+    """The CA file must be mounted read-only, otherwise kube-vip cannot read it."""
+    manifest_vars = default_vars()
+    manifest_vars["kube_vip_bgp_enabled"] = True
+    manifest_vars["kube_vip_control_plane_health_check_address"] = "https://localhost:6443/livez"
+    manifest_vars["kube_vip_control_plane_health_check_ca_path"] = "/etc/kubernetes/pki/ca.crt"
+    rendered = render(manifest_vars)
+
+    mount = volume_mounts(rendered)["health-check-ca"]
+    assert mount["mountPath"] == "/etc/kubernetes/pki/ca.crt"
+    assert mount["readOnly"] is True
+
+    volume = volumes(rendered)["health-check-ca"]
+    assert volume["hostPath"]["path"] == "/etc/kubernetes/pki/ca.crt"
+    assert volume["hostPath"]["type"] == "File"
+
+
+def test_health_check_without_ca_path_has_no_ca_mount() -> None:
+    """No CA path means the pod keeps its original single kubeconfig mount."""
+    manifest_vars = default_vars()
+    manifest_vars["kube_vip_bgp_enabled"] = True
+    manifest_vars["kube_vip_control_plane_health_check_address"] = "https://localhost:6443/livez"
+    rendered = render(manifest_vars)
+
+    assert set(volume_mounts(rendered)) == {"kubeconfig"}
+    assert set(volumes(rendered)) == {"kubeconfig"}
+
+
+def test_default_manifest_has_no_health_check_mounts() -> None:
+    """Without the health check the manifest has only the kubeconfig mount."""
+    rendered = render(default_vars())
+    assert set(volume_mounts(rendered)) == {"kubeconfig"}
+    assert set(volumes(rendered)) == {"kubeconfig"}
+
+
+def test_health_check_blank_ca_path_is_not_mounted() -> None:
+    """A whitespace-only CA path must not produce an empty mount."""
+    manifest_vars = default_vars()
+    manifest_vars["kube_vip_bgp_enabled"] = True
+    manifest_vars["kube_vip_control_plane_health_check_address"] = "https://localhost:6443/livez"
+    manifest_vars["kube_vip_control_plane_health_check_ca_path"] = "   "
+    rendered = render(manifest_vars)
+    assert set(volume_mounts(rendered)) == {"kubeconfig"}
+    assert set(volumes(rendered)) == {"kubeconfig"}
+
+
+def test_health_check_ca_path_is_mounted_trimmed() -> None:
+    """Padded CA paths must mount at the same trimmed path they set in the env."""
+    manifest_vars = default_vars()
+    manifest_vars["kube_vip_bgp_enabled"] = True
+    manifest_vars["kube_vip_control_plane_health_check_address"] = "https://localhost:6443/livez"
+    manifest_vars["kube_vip_control_plane_health_check_ca_path"] = "  /etc/kubernetes/pki/ca.crt  "
+    rendered = render(manifest_vars)
+    assert volume_mounts(rendered)["health-check-ca"]["mountPath"] == "/etc/kubernetes/pki/ca.crt"
+    assert volumes(rendered)["health-check-ca"]["hostPath"]["path"] == "/etc/kubernetes/pki/ca.crt"
+
+
+def test_health_check_ca_path_without_address_is_not_mounted() -> None:
+    """A CA path alone must not mount anything since the check is disabled."""
+    manifest_vars = default_vars()
+    manifest_vars["kube_vip_bgp_enabled"] = True
+    manifest_vars["kube_vip_control_plane_health_check_ca_path"] = "/etc/kubernetes/pki/ca.crt"
+    rendered = render(manifest_vars)
+    assert set(volume_mounts(rendered)) == {"kubeconfig"}
+    assert set(volumes(rendered)) == {"kubeconfig"}
 
 
 if __name__ == "__main__":

@@ -81,7 +81,9 @@ kube_vip_control_plane_health_check_address: https://localhost:6443/livez
 ```
 
 `kube_vip_control_plane_health_check_ca_path` is only needed when the endpoint uses a certificate the health check
-client cannot verify with the system trust store, such as the cluster's own CA.
+client cannot verify with the system trust store, such as the cluster's own CA. The file must exist at that path on
+every node running kube-vip, since it is mounted read-only into the kube-vip pod. With the default layout the cluster
+CA is at `/etc/kubernetes/ssl/ca.crt` and is also reachable via the `/etc/kubernetes/pki` compatibility symlink.
 If using [control plane load-balancing](https://kube-vip.io/docs/about/architecture/#control-plane-load-balancing):
 
 ```yaml

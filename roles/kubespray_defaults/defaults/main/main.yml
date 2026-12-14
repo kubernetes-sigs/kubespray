@@ -147,6 +147,11 @@ nodelocaldns_health_port: 9254
 nodelocaldns_second_health_port: 9256
 nodelocaldns_bind_metrics_host_ip: false
 nodelocaldns_secondary_skew_seconds: 5
+# Intercept the kube-dns ClusterIP on each node (upstream addon design) so DNS
+# falls back to kube-proxy -> CoreDNS when nodelocaldns is gracefully stopped.
+# Requires kube_proxy_mode iptables or nftables and dns_mode coredns.
+# Mutually exclusive with enable_nodelocaldns_secondary and enable_nodelocaldns_fallback.
+nodelocaldns_bind_cluster_ip: false
 
 # Should be set to a cluster IP if using a custom cluster DNS
 manual_dns_server: ""
@@ -156,6 +161,9 @@ resolvconf_mode: host_resolvconf
 # Ip address of the kubernetes DNS service (called skydns for historical reasons)
 skydns_server: "{{ kube_service_subnets.split(',') | first | ansible.utils.ipaddr('net') | ansible.utils.ipaddr(3) | ansible.utils.ipaddr('address') }}"
 skydns_server_secondary: "{{ kube_service_subnets.split(',') | first | ansible.utils.ipaddr('net') | ansible.utils.ipaddr(4) | ansible.utils.ipaddr('address') }}"
+# Fixed ClusterIP of the kube-dns-upstream service used as the nodelocaldns
+# cache-miss upstream when nodelocaldns_bind_cluster_ip is enabled
+skydns_server_upstream: "{{ kube_service_subnets.split(',') | first | ansible.utils.ipaddr('net') | ansible.utils.ipaddr(5) | ansible.utils.ipaddr('address') }}"
 dns_domain: "{{ cluster_name }}"
 docker_dns_search_domains:
 - 'default.svc.{{ dns_domain }}'

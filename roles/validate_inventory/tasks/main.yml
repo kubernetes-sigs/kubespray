@@ -242,6 +242,58 @@
   when:
     - enable_dual_stack_networks is defined
 
+- name: Stop if nodelocaldns_bind_cluster_ip prerequisites are not met
+  assert:
+    that:
+      - enable_nodelocaldns | bool
+      - kube_proxy_mode in ['iptables', 'nftables']
+      - kube_proxy_deployed
+      - "'addon' not in kubeadm_init_phases_skip"
+      - not enable_nodelocaldns_secondary | bool
+      - not enable_nodelocaldns_fallback | bool
+      - dns_mode == 'coredns'
+      - deploy_coredns | default(true)
+      - nodelocaldns_version is version('1.26.8', '>=')
+      - nodelocaldns_image_tag is version('1.26.8', '>=')
+      - (nodelocaldns_ip is ansible.utils.ipv4) == (skydns_server is ansible.utils.ipv4)
+    msg: >-
+      nodelocaldns_bind_cluster_ip requires enable_nodelocaldns, kube_proxy_mode iptables or nftables
+      (with ipvs the kube-dns ClusterIP is already bound on the IPVS interface, so node-cache cannot
+      bind it) with kube-proxy actually deployed (the fallback relies on kube-proxy service
+      translation, so it cannot work with Cilium kube-proxy replacement, Calico eBPF, kube-router
+      service proxy, kube_proxy_remove or skipping the kubeadm addon phases), dns_mode coredns with the kubespray
+      managed CoreDNS (deploy_coredns, the kube-dns-upstream Service reuses its selector),
+      nodelocaldns_version and nodelocaldns_image_tag >= 1.26.8 (contains the teardown ordering fix
+      from kubernetes/dns#690 that removes the NOTRACK rules before the dummy interface),
+      nodelocaldns_ip and skydns_server in the same IP family (node-cache rejects mixed families in
+      -localip), and is mutually exclusive with enable_nodelocaldns_secondary and
+      enable_nodelocaldns_fallback (their -skipteardown would leave the interception rules behind and
+      break the fallback).
+  when:
+    - "'k8s_cluster' in group_names"
+    - nodelocaldns_bind_cluster_ip | default(false) | bool
+
+- name: Stop if nodelocaldns_external_zones forward to the intercepted kube-dns ClusterIP
+  vars:
+    # Strip the scheme, brackets and port of each forward target to compare normalized IPs
+    nodelocaldns_external_zones_nameserver_ips: >-
+      {{ nodelocaldns_external_zones | default([])
+         | map(attribute='nameservers') | flatten
+         | map('regex_replace', '^[a-z0-9]+://', '')
+         | map('regex_replace', '^[[](.*)[]](:[0-9]+)?$', '\1')
+         | map('regex_replace', '^([0-9.]+):[0-9]+$', '\1')
+         | map('ansible.utils.ipaddr') | select | list }}
+  assert:
+    that:
+      - (skydns_server | ansible.utils.ipaddr) not in nodelocaldns_external_zones_nameserver_ips
+    msg: >-
+      nodelocaldns_external_zones must not forward to the kube-dns ClusterIP ({{ skydns_server }}) when
+      nodelocaldns_bind_cluster_ip is enabled: that address is intercepted by node-cache itself, so the
+      queries would loop. Use skydns_server_upstream ({{ skydns_server_upstream }}) instead.
+  when:
+    - "'k8s_cluster' in group_names"
+    - nodelocaldns_bind_cluster_ip | default(false) | bool
+
 - name: Stop if download_localhost is enabled but download_run_once is not
   assert:
     that: download_run_once

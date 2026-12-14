@@ -1,0 +1,42 @@
+---
+# A host added with add_host and never contacted stands for one excluded by --limit without a fact cache
+- name: Converge
+  hosts: all
+  gather_facts: false
+  vars:
+    http_proxy: http://proxy.invalid:3128
+  tasks:
+    - name: Add an uncached worker without any IP in the inventory
+      add_host:
+        name: uncached
+        groups: kube_node
+      changed_when: false
+
+    - name: Expect a failure naming the uncached worker
+      block:
+        - name: Compute network facts
+          import_role:
+            name: network_facts
+
+        - name: Fail if no_proxy was built without the uncached worker
+          fail:
+            msg: network_facts should have failed
+      rescue:
+        - name: Check the failure names the uncached worker
+          assert:
+            that: "'uncached' in ansible_failed_result.msg"
+
+    - name: Give the uncached worker an inventory IP
+      add_host:
+        name: uncached
+        groups: kube_node
+        ip: 192.0.2.10
+      changed_when: false
+
+    - name: Compute network facts
+      import_role:
+        name: network_facts
+
+    - name: Check no_proxy holds the inventory IP of the uncached worker
+      assert:
+        that: "'192.0.2.10' in no_proxy.split(',')"

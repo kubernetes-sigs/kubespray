@@ -36,6 +36,25 @@ rules:
       - create
       - update
       - delete
+{% if calico_version is version('3.33.0', '>=') %}
+  # Calico >= 3.33: the new IPAMConfiguration resource.
+  - apiGroups: ["crd.projectcalico.org"]
+    resources:
+      - ipamconfigurations
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - delete
+  # Calico >= 3.33: read KubeVirt VM information.
+  - apiGroups: ["kubevirt.io"]
+    resources:
+      - virtualmachineinstances
+      - virtualmachines
+    verbs:
+      - get
+{% endif %}
 ---
 kind: ClusterRole
 apiVersion: rbac.authorization.k8s.io/v1
@@ -89,8 +108,12 @@ rules:
   # Watch for changes to Kubernetes AdminNetworkPolicies.
   - apiGroups: ["policy.networking.k8s.io"]
     resources:
+{% if calico_version is version('3.33.0', '>=') %}
+      - clusternetworkpolicies
+{% else %}
       - adminnetworkpolicies
       - baselineadminnetworkpolicies
+{% endif %}
     verbs:
       - watch
       - list
@@ -158,6 +181,14 @@ rules:
       - caliconodestatuses
     verbs:
       - update
+{% if calico_version is version('3.33.0', '>=') %}
+  # Calico updates IP pool status (Calico >= 3.33).
+  - apiGroups: ["crd.projectcalico.org"]
+    resources:
+      - ippools/status
+    verbs:
+      - update
+{% endif %}
   # Calico stores some configuration information on the node.
   - apiGroups: [""]
     resources:
@@ -190,6 +221,9 @@ rules:
   - apiGroups: ["crd.projectcalico.org"]
     resources:
       - ipamconfigs
+{% if calico_version is version('3.33.0', '>=') %}
+      - ipamconfigurations
+{% endif %}
     verbs:
       - get
       - create
@@ -206,6 +240,18 @@ rules:
       - daemonsets
     verbs:
       - get
+{% if calico_version is version('3.33.0', '>=') %}
+  # Calico >= 3.33: Felix watches KubeVirt live migrations. Without this
+  # permission the API server rejects the list request and Felix never
+  # reports ready.
+  - apiGroups: ["kubevirt.io"]
+    resources:
+      - virtualmachineinstancemigrations
+    verbs:
+      - get
+      - list
+      - watch
+{% endif %}
 {% endif %}
   # Used for creating service account tokens to be used by the CNI plugin
   - apiGroups: [""]

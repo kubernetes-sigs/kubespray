@@ -5,16 +5,13 @@
     - resolvconf
     - facts
 
-# Repeated here so that --tags=asserts works on its own. Not a tag on the import above:
-# --skip-tags=asserts would then skip all DNS facts.
-- name: Read /etc/resolv.conf for the nameserver check
-  import_tasks: read_resolv_conf.yml
-  tags:
-    - asserts
-
 - name: Stop if /etc/resolv.conf has no configured nameservers
+  # Uses the dns fact from the minimal facts gathered by playbooks/internal_facts.yml (tagged always),
+  # so this works with --tags=asserts without reading resolv.conf again.
   assert:
-    that: configured_nameservers | length > 0
+    that:
+      - ansible_facts['dns']['nameservers'] is defined
+      - ansible_facts['dns']['nameservers'] | ansible.utils.ipaddr | length > 0
     fail_msg: "nameserver should not be empty in /etc/resolv.conf"
   when:
     - upstream_dns_servers | length == 0

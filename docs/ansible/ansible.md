@@ -57,7 +57,7 @@ The following tags are defined in playbooks:
 |--------------------------------|-------------------------------------------------------|
 | annotate                       | Create kube-router annotation                         |
 | apps                           | K8s apps definitions                                  |
-| asserts                        | Check tasks for download role                         |
+| asserts                        | Sanity checks on hosts and settings                   |
 | aws-ebs-csi-driver             | Configuring csi driver: aws-ebs                       |
 | azure-csi-driver               | Configuring csi driver: azure                         |
 | bastion                        | Setup ssh config for bastion                          |

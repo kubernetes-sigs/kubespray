@@ -18,11 +18,32 @@
     mode: "0640"
   when: kube_webhook_authorization | default(false)
 
+# TODO: remove the legacy location handling after the 2.34.0 release
+# A legacy config file is written while the local kube-apiserver manifest references it,
+# or while the node has no manifest yet: kubeadm init and join render kube-apiserver from
+# the stored ClusterConfiguration, which may still use the legacy location. The cleanup
+# after kubeadm removes it once the manifest no longer references it.
+- name: Slurp current kube-apiserver manifest
+  slurp:
+    src: "{{ kube_manifest_dir }}/kube-apiserver.yaml"
+    armor: false
+  register: kube_apiserver_manifest
+  failed_when: false
+  when: kube_apiserver_use_authentication_config_file or kube_apiserver_use_authorization_config_file
+
+- name: Create structured AuthenticationConfiguration directory
+  file:
+    path: "{{ kube_apiserver_authentication_config_path | dirname }}"
+    state: directory
+    mode: "0750"
+  when: kube_apiserver_use_authentication_config_file
+
 - name: Create structured AuthenticationConfiguration file
   copy:
     content: "{{ authn_config | to_nice_yaml(indent=2, sort_keys=false) }}"
-    dest: "{{ kube_config_dir }}/apiserver-authentication-config-{{ kube_apiserver_authentication_config_api_version }}.yaml"
+    dest: "{{ item }}"
     mode: "0640"
+  loop: "{{ [kube_apiserver_authentication_config_path] + ([kube_apiserver_authentication_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authentication_config_legacy_path in kube_apiserver_manifest.content) else []) }}"
   vars:
     authn_config:
       apiVersion: apiserver.config.k8s.io/{{ kube_apiserver_authentication_config_api_version }}
@@ -31,11 +52,19 @@
       anonymous: "{{ kube_apiserver_authentication_config_anonymous }}"
   when: kube_apiserver_use_authentication_config_file
 
+- name: Create structured AuthorizationConfiguration directory
+  file:
+    path: "{{ kube_apiserver_authorization_config_path | dirname }}"
+    state: directory
+    mode: "0750"
+  when: kube_apiserver_use_authorization_config_file
+
 - name: Create structured AuthorizationConfiguration file
   copy:
     content: "{{ authz_config | to_nice_yaml(indent=2, sort_keys=false) }}"
-    dest: "{{ kube_config_dir }}/apiserver-authorization-config-{{ kube_apiserver_authorization_config_api_version }}.yaml"
+    dest: "{{ item }}"
     mode: "0640"
+  loop: "{{ [kube_apiserver_authorization_config_path] + ([kube_apiserver_authorization_config_legacy_path] if (kube_apiserver_manifest.content is not defined or kube_apiserver_authorization_config_legacy_path in kube_apiserver_manifest.content) else []) }}"
   vars:
     authz_config:
       apiVersion: apiserver.config.k8s.io/{{ kube_apiserver_authorization_config_api_version }}
@@ -112,19 +141,37 @@
   include_tasks: kubeadm-etcd.yml
   when: etcd_deployment_type == "kubeadm"
 
-- name: Cleanup unused AuthenticationConfiguration file versions
-  file:
-    path: "{{ kube_config_dir }}/apiserver-authentication-config-{{ item }}.yaml"
-    state: absent
-  loop: "{{ ['v1alpha1', 'v1beta1', 'v1'] | reject('equalto', kube_apiserver_authentication_config_api_version) | list }}"
-  when: kube_apiserver_use_authentication_config_file
+- name: Slurp kube-apiserver manifest rendered by kubeadm
+  slurp:
+    src: "{{ kube_manifest_dir }}/kube-apiserver.yaml"
+    armor: false
+  register: kube_apiserver_manifest
+  when: kube_apiserver_use_authentication_config_file or kube_apiserver_use_authorization_config_file
 
-- name: Cleanup unused AuthorizationConfiguration file versions
+# Files still referenced by the kube-apiserver manifest are kept until it is regenerated.
+- name: Cleanup unused AuthenticationConfiguration files
   file:
-    path: "{{ kube_config_dir }}/apiserver-authorization-config-{{ item }}.yaml"
+    path: "{{ authn_config_file }}"
     state: absent
-  loop: "{{ ['v1alpha1', 'v1beta1', 'v1'] | reject('equalto', kube_apiserver_authorization_config_api_version) | list }}"
-  when: kube_apiserver_use_authorization_config_file
+  loop: "{{ [kube_config_dir, kube_apiserver_authentication_config_path | dirname] | product(['v1alpha1', 'v1beta1', 'v1']) | list }}"
+  vars:
+    authn_config_file: "{{ item.0 }}/apiserver-authentication-config-{{ item.1 }}.yaml"
+  when:
+    - kube_apiserver_use_authentication_config_file
+    - authn_config_file != kube_apiserver_authentication_config_path
+    - authn_config_file not in kube_apiserver_manifest.content
+
+- name: Cleanup unused AuthorizationConfiguration files
+  file:
+    path: "{{ authz_config_file }}"
+    state: absent
+  loop: "{{ [kube_config_dir, kube_apiserver_authorization_config_path | dirname] | product(['v1alpha1', 'v1beta1', 'v1']) | list }}"
+  vars:
+    authz_config_file: "{{ item.0 }}/apiserver-authorization-config-{{ item.1 }}.yaml"
+  when:
+    - kube_apiserver_use_authorization_config_file
+    - authz_config_file != kube_apiserver_authorization_config_path
+    - authz_config_file not in kube_apiserver_manifest.content
 
 - name: Install script to renew K8S control plane certificates
   copy:

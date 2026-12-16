@@ -362,7 +362,12 @@ def main():
     )
 
     manager = KubeManager(module)
-    state = module.params.get('state')
+        state = module.params.get('state')
+    # The diff has to be computed before applying, it is empty afterwards.
+    pre_diff = None
+    if state in ('present', 'reloaded', 'latest'):
+        pre_diff = manager.has_diff()
+
     if state == 'present':
         result = manager.create(check=False)
 

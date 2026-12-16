@@ -1,4 +1,27 @@
 ---
+- name: Ensure systemd-logind drop-in directory exists
+  file:
+    path: /etc/systemd/logind.conf.d
+    state: directory
+    mode: "0755"
+  when: ansible_facts['os_family'] == 'Debian'
+  tags:
+    - kubelet
+    - kubeadm
+
+# https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/
+- name: Mask unattended-upgrades logind drop-in
+  file:
+    src: /dev/null
+    dest: /etc/systemd/logind.conf.d/unattended-upgrades-logind-maxdelay.conf
+    state: link
+    force: true
+  when: ansible_facts['os_family'] == 'Debian'
+  notify: Kubelet | restart kubelet
+  tags:
+    - kubelet
+    - kubeadm
+
 - name: Set kubelet api version to v1beta1
   set_fact:
     kubeletConfig_api_version: v1beta1

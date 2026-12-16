@@ -361,6 +361,42 @@ Things to know:
 * Because of `-skipteardown`, the `nodelocaldns` interface and iptables rules stay on the node if you disable
   nodelocaldns later. Remove them manually.
 
+### Nodelocal DNS with CoreDNS fallback (ClusterIP interception)
+
+As an alternative to the secondary daemonset and to `enable_nodelocaldns_fallback` for clusters running kube-proxy in `iptables` or `nftables` mode, setting `nodelocaldns_bind_cluster_ip` to `true` deploys nodelocaldns following the [upstream addon design](https://github.com/kubernetes/kubernetes/blob/master/cluster/addons/dns/nodelocaldns/nodelocaldns.yaml) for iptables-based kube-proxy modes:
+
+```yaml
+nodelocaldns_bind_cluster_ip: true
+```
+
+In this mode:
+
+* kubelet keeps `clusterDNS` pointing at the kube-dns ClusterIP (`skydns_server`) instead of the link-local address, so pod `resolv.conf` references the ClusterIP.
+* node-cache binds both the link-local address (`nodelocaldns_ip`) and the kube-dns ClusterIP on its dummy interface and installs NOTRACK rules intercepting the ClusterIP locally. The link-local address remains available for health checks, as an explicit node-local resolver entry point, and so that existing pods keep resolving during migration.
+* When nodelocaldns is gracefully stopped (upgrade, restart, removal) the rules are torn down and DNS traffic transparently falls back to the standard kube-proxy -> CoreDNS path instead of failing until the replacement pod is ready.
+* A `kube-dns-upstream` Service (same endpoints as CoreDNS) with the pre-allocated ClusterIP `skydns_server_upstream` (5th address of the first service subnet by default) is created as the cache-miss upstream, so node-cache does not intercept its own queries to CoreDNS. Deployment fails early with a descriptive error if that ClusterIP is already allocated to another Service; either override `skydns_server_upstream` or move the conflicting Service.
+
+Requirements and limitations:
+
+* `kube_proxy_mode` must be `iptables` or `nftables`, and kube-proxy must actually be deployed. With ipvs the kube-dns ClusterIP is already bound on the IPVS load-balancing interface, so node-cache cannot bind it (see the [upstream documentation](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/)). The fallback relies on kube-proxy service translation, so the mode cannot work with Cilium kube-proxy replacement, Calico eBPF, kube-router service proxy or `kube_proxy_remove` either. node-cache picks the `nft` or `legacy` iptables backend automatically for its NOTRACK rules.
+* `nodelocaldns_version` must be >= 1.26.8 (the default since #13875), which contains the [teardown ordering fix](https://github.com/kubernetes/dns/pull/690) removing the NOTRACK rules before the dummy interface; older versions leave a window during graceful shutdown where intercepted DNS packets have no local destination. This only matters if you pin an older version yourself.
+* `nodelocaldns_ip` and the kube-dns ClusterIP must be in the same IP family: node-cache rejects mixed families in `-localip`.
+* Only `dns_mode: coredns` with the kubespray managed CoreDNS (`deploy_coredns: true`) is supported: the `kube-dns-upstream` Service reuses the `k8s-app: kube-dns` selector of the kubespray CoreDNS Service.
+* `nodelocaldns_external_zones` must not forward to the kube-dns ClusterIP (`skydns_server`), which is intercepted by node-cache itself; use `skydns_server_upstream` instead.
+* Mutually exclusive with `enable_nodelocaldns_secondary` and `enable_nodelocaldns_fallback`: their `-skipteardown` would leave the interception rules behind and defeat the fallback. Compared to `enable_nodelocaldns_fallback`, pods keep a single nameserver and fail over without waiting for a resolver timeout, but ipvs is not supported.
+* The fallback only covers graceful termination. If node-cache crashes without tearing down its rules, the ClusterIP stays intercepted until the pod is restarted (same as upstream). To give node-cache time to clean up, this mode uses a 30s termination grace period instead of the default force deletion.
+* Host-level DNS (`resolvconf_mode: host_resolvconf`) keeps using the link-local address and does not gain the fallback.
+* CoreDNS must not depend on nodelocaldns for its own upstream resolution. CoreDNS forwards external names to the node `resolv.conf` unless `upstream_dns_servers` is set, and with `resolvconf_mode: host_resolvconf` that file lists `nodelocaldns_ip`. During the fallback cluster names keep resolving, but external names can be delayed or fail; set `upstream_dns_servers` to independent, reachable resolvers to avoid this.
+* While falling back, queries are answered by CoreDNS directly, so DNS customizations that exist only on the node-local side are not applied. CoreDNS does not inherit `nodelocaldns_external_zones` or `nodelocaldns_additional_configs`; configure equivalent `coredns_external_zones` and `coredns_additional_configs` if those names must keep resolving during the fallback.
+
+Enabling on an existing cluster:
+
+* If kube-proxy currently runs in ipvs mode, migrate it to `iptables` or `nftables` first and enable `nodelocaldns_bind_cluster_ip` in a later run. Changing `kube_proxy_mode` in the inventory of an existing cluster is not applied by `cluster.yml`, and as long as the `kube-ipvs0` interface exists on a node the kube-dns ClusterIP is bound there. The playbook stops early on nodes where `kube-ipvs0` is still present.
+* Pod `resolv.conf` is fixed at pod creation, so workloads started before the kubelet configuration change keep `nodelocaldns_ip` as their only nameserver. They continue to resolve through the link-local address, but they do not gain the CoreDNS fallback (and still lose DNS during a graceful node-cache teardown) until they are recreated. Recreate workloads after the rollout to complete the migration.
+* Recreated pods send their DNS queries to the kube-dns ClusterIP instead of `nodelocaldns_ip`. Network policies that only allow DNS egress to `nodelocaldns_ip` must also allow the cluster DNS service and the CoreDNS pods before workloads are recreated.
+
+Mode switching: the interception mode uses its own `nodelocaldns-intercept` ConfigMap so that running pods never hot-reload a configuration inconsistent with the interception rules their process set up at startup; the switch only takes effect through the daemonset rollout. When disabling interception, existing pods retain the kube-dns ClusterIP and bypass node-local DNS. Recreate them after the kubelet change to restore caching, and configure equivalent zones in CoreDNS before switching if those pods depend on node-local-only zones. After disabling the mode, the leftover `nodelocaldns-intercept` ConfigMap and `kube-dns-upstream` Service are harmless and can be deleted manually. Kubespray does not remove manifests it no longer renders: when switching from `enable_nodelocaldns_secondary` to this mode, delete the leftover `nodelocaldns-second` DaemonSet manually (`kubectl -n kube-system delete daemonset nodelocaldns-second`).
+
 ## Limitations
 
 * Kubespray has yet ways to configure Kubedns addon to forward requests SkyDns can

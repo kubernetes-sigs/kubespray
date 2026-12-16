@@ -42,6 +42,82 @@
     - dns_mode == 'coredns_dual'
     - deploy_coredns
 
+- name: Kubernetes Apps | Check kube-dns-upstream ClusterIP availability
+  command: >-
+    {{ kubectl }} get svc --all-namespaces
+    -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{" "}{.spec.clusterIPs[*]}{"\n"}{end}'
+  register: nodelocaldns_upstream_svc_check
+  changed_when: false
+  delegate_to: "{{ groups['kube_control_plane'][0] }}"
+  run_once: true
+  when:
+    - enable_nodelocaldns
+    - nodelocaldns_bind_cluster_ip | bool
+  tags:
+    - nodelocaldns
+    - coredns
+
+- name: Kubernetes Apps | Stop if kube-dns-upstream ClusterIP is already in use
+  vars:
+    conflicting_services: >-
+      {{ nodelocaldns_upstream_svc_check.stdout_lines
+         | select('search', ' ' ~ (skydns_server_upstream | ansible.utils.ipaddr | regex_escape) ~ '( |$)')
+         | reject('match', 'kube-system/kube-dns-upstream ')
+         | list }}
+  fail:
+    msg: >-
+      skydns_server_upstream ({{ skydns_server_upstream }}) is already allocated to
+      {{ conflicting_services | join(', ') }}. Either override skydns_server_upstream
+      with a free ClusterIP in your inventory or move the conflicting Service to
+      another ClusterIP before enabling nodelocaldns_bind_cluster_ip.
+  delegate_to: "{{ groups['kube_control_plane'][0] }}"
+  run_once: true
+  when:
+    - enable_nodelocaldns
+    - nodelocaldns_bind_cluster_ip | bool
+    - conflicting_services | length > 0
+  tags:
+    - nodelocaldns
+    - coredns
+
+- name: Kubernetes Apps | Stop if kube-dns-upstream already exists with another ClusterIP
+  vars:
+    existing_upstream_ip: >-
+      {{ nodelocaldns_upstream_svc_check.stdout_lines
+         | select('match', 'kube-system/kube-dns-upstream ')
+         | map('split', ' ') | map(attribute=1) | first | default('') }}
+  fail:
+    msg: >-
+      The kube-dns-upstream Service already exists with ClusterIP {{ existing_upstream_ip }}, which
+      differs from skydns_server_upstream ({{ skydns_server_upstream }}). The ClusterIP of a Service
+      is immutable: either set skydns_server_upstream to {{ existing_upstream_ip }} or delete the
+      existing Service before running again.
+  delegate_to: "{{ groups['kube_control_plane'][0] }}"
+  run_once: true
+  when:
+    - enable_nodelocaldns
+    - nodelocaldns_bind_cluster_ip | bool
+    - existing_upstream_ip | length > 0
+    - (existing_upstream_ip | ansible.utils.ipaddr) != (skydns_server_upstream | ansible.utils.ipaddr)
+  tags:
+    - nodelocaldns
+    - coredns
+
+# Must be deployed before the nodelocaldns manifests so the cache-miss upstream
+# path exists when nodelocaldns starts intercepting the kube-dns ClusterIP
+- name: Kubernetes Apps | nodelocalDNS upstream Service
+  command:
+    cmd: "{{ kubectl_apply_stdin }}"
+    stdin: "{{ lookup('template', 'coredns-svc-upstream.yml.j2') }}"
+  delegate_to: "{{ groups['kube_control_plane'][0] }}"
+  run_once: true
+  when:
+    - enable_nodelocaldns
+    - nodelocaldns_bind_cluster_ip | bool
+  tags:
+    - nodelocaldns
+    - coredns
+
 - name: Kubernetes Apps | nodelocalDNS
   command:
     cmd: "{{ kubectl_apply_stdin }}"
@@ -63,7 +139,9 @@
       {%- endif -%}
     secondaryclusterIP: "{{ skydns_server_secondary }}"
     forwardTarget: >-
-      {%- if secondaryclusterIP is defined and dns_mode == 'coredns_dual' -%}
+      {%- if nodelocaldns_bind_cluster_ip | bool -%}
+      {{ skydns_server_upstream }}
+      {%- elif secondaryclusterIP is defined and dns_mode == 'coredns_dual' -%}
       {{ primaryClusterIP }} {{ secondaryclusterIP }}
       {%- else -%}
       {{ primaryClusterIP }}

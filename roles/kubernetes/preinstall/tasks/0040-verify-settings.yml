@@ -96,6 +96,32 @@
     - not kube_proxy_remove
     - not ignore_assert_errors
 
+- name: Check for a kube-proxy ipvs interface on the node
+  stat:
+    path: /sys/class/net/kube-ipvs0
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: nodelocaldns_kube_ipvs0
+  when:
+    - ('k8s_cluster' in group_names)
+    - nodelocaldns_bind_cluster_ip | default(false) | bool
+    - not ignore_assert_errors
+
+- name: Stop if kube-proxy still runs in ipvs mode on a node using nodelocaldns_bind_cluster_ip
+  assert:
+    that: not nodelocaldns_kube_ipvs0.stat.exists
+    msg: >-
+      The kube-ipvs0 interface exists on this node: kube-proxy still runs in ipvs mode (or its
+      interface was not cleaned up), so the kube-dns ClusterIP is bound there and node-cache
+      cannot intercept it. Changing kube_proxy_mode in the inventory of an existing cluster is
+      not applied by cluster.yml. Finish the kube-proxy migration to iptables or nftables on
+      all nodes before enabling nodelocaldns_bind_cluster_ip.
+  when:
+    - ('k8s_cluster' in group_names)
+    - nodelocaldns_bind_cluster_ip | default(false) | bool
+    - not ignore_assert_errors
+
 - name: Stop if bad hostname
   assert:
     that: inventory_hostname is match("[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$")

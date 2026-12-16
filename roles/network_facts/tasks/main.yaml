@@ -44,10 +44,21 @@
                       (hosts_with_no_proxy | map('extract', hostvars, morekeys=['ansible_facts', 'hostname'])
                       | select('defined')))
                     | unique }}"
+    # Hosts excluded by --limit may have no fact cache, hence no main_access_ip: fall back to the inventory
+    _no_proxy_ips: >-
+      {%- set ns = namespace(ips={}) -%}
+      {%- for host in hosts_with_no_proxy -%}
+      {%- set vars_of = hostvars[host] -%}
+      {%- set ns.ips = ns.ips | combine({host: vars_of.main_access_ip
+            | default(vars_of.access_ip if ipv4_stack else vars_of.access_ip6)
+            | default(vars_of.ip if ipv4_stack else vars_of.ip6)
+            | default('')}) -%}
+      {%- endfor -%}
+      {{ ns.ips }}
     no_proxy_prepare:
       - "{{ _kube_apiserver_endpoint | urlsplit('hostname') }}"
       - "{{ _kube_apiserver_cluster_internal_endpoint | urlsplit('hostname') }}"
-      - "{{ hosts_with_no_proxy | map('extract', hostvars, morekeys=['main_access_ip']) }}"
+      - "{{ _no_proxy_ips.values() | select }}"
       - "{{ _hostnames }}"
       - "{{ _hostnames | map('regex_replace', '$', '.' + dns_domain ) }}"
       - "{{ additional_no_proxy_list }}"
@@ -57,6 +68,19 @@
       - "{{ kube_pods_subnets }}"
       - svc
       - "svc.{{ dns_domain }}"
-  set_fact:
-    no_proxy: "{{ no_proxy_prepare | select | flatten | unique | join(',') }}"
-  run_once: true
+  block:
+    - name: Stop if the IP of a host to put in no_proxy is unknown
+      vars:
+        hosts_without_ip: "{{ _no_proxy_ips | dict2items | selectattr('value', 'eq', '') | map(attribute='key') }}"
+      assert:
+        that: hosts_without_ip == []
+        fail_msg: |
+          No IP address known for these hosts: {{ hosts_without_ip }}
+          Run the facts.yml playbook without '--limit', or set 'ip' / 'access_ip' for them in the inventory.
+      when: not ignore_assert_errors
+      run_once: true
+
+    - name: Set no_proxy
+      set_fact:
+        no_proxy: "{{ no_proxy_prepare | select | flatten | unique | join(',') }}"
+      run_once: true

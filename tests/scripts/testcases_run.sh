@@ -72,6 +72,11 @@ if [ "${UPGRADE_TEST}" != "false" ]; then
   esac
 fi
 
+# Test Calico datastore migration from etcd to kdd
+if [ "${CALICO_MIGRATION_TEST}" != "false" ]; then
+    run_playbook contrib/migration/calico-datastore -e calico_datastore=kdd
+fi
+
 # Test control plane recovery
 if [ "${RECOVER_CONTROL_PLANE_TEST}" != "false" ]; then
     run_playbook reset --limit "${RECOVER_CONTROL_PLANE_TEST_GROUPS}" -e reset_confirmation=yes

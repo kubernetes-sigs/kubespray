@@ -391,7 +391,9 @@ def main():
     else:
         module.fail_json(msg='Unrecognized state %s.' % state)
 
-    module.exit_json(changed=manager.is_changed(result),
+    changed = pre_diff if pre_diff is not None else manager.is_changed(result)
+
+    module.exit_json(changed=changed,
                      msg='success: %s' % (' '.join(result))
                      )
 

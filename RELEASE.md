@@ -44,12 +44,14 @@ We announce each release on the [SIG Cluster Lifecycle mailing list](https://gro
 Fetch the previous tag and the latest commits on `master` (new series) or `release-X.Y` (patch release). Run [sync-notes.sh](scripts/sync-notes.sh) from the repository root with `gh` (authenticated), `jq`, and [release-notes](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md) installed.
 
 ```shell
-scripts/sync-notes.sh vX.Y.Z                        # Generate release notes and component versions
+scripts/sync-notes.sh vX.Y.Z                        # Generate the changelog, component versions and contributions
 scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER           # Preview the updated issue
-scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER --update  # Replace both marked sections
+scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER --update  # Replace all three marked sections
 ```
 
 By default, the script uses the latest commit on the release's source branch. Append `--end-sha <SHA>` to any command to use a specific commit, such as the one tested by `daily-ci`. The script copies [Supported Components](README.md#supported-components) from that commit's README.
+
+The contributor list includes GitHub users who authored commits since the previous tag, even if their PRs have no release note. The script excludes bots and welcomes authors with no commits in the previous tag's history as first-time contributors.
 
 Verify that the printed SHA matches the release commit. Keep manual additions outside the markers. If any PRs appear under `Uncategorized`, add the appropriate `kind/*` labels and regenerate the notes.
 

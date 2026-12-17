@@ -112,14 +112,12 @@ Note:
 - Core
   - [kubernetes](https://github.com/kubernetes/kubernetes) 1.37.4
   - [etcd](https://github.com/etcd-io/etcd) 3.7.4
-  - [coredns](https://github.com/coredns/coredns) 1.14.6
-- Container Runtimes
   - [docker](https://www.docker.com/) 28.3
   - [containerd](https://containerd.io/) 2.3.8
   - [cri-o](https://cri-o.io/) 1.37.5 (experimental: see [CRI-O Note](docs/CRI/cri-o.md). Only on fedora, ubuntu and centos based OS)
   - [runc](https://github.com/opencontainers/runc) 1.5.3
   - [kata-containers](https://github.com/kata-containers/kata-containers) 3.32.0
-- Networking
+- Network Plugin
   - [cni-plugins](https://github.com/containernetworking/plugins) 1.10.0
   - [calico](https://github.com/projectcalico/calico) 3.33.1
   - [cilium](https://github.com/cilium/cilium) 1.20.5
@@ -128,22 +126,23 @@ Note:
   - [kube-router](https://github.com/cloudnativelabs/kube-router) 2.1.1
   - [multus](https://github.com/k8snetworkplumbingwg/multus-cni) 4.2.2
   - [kube-vip](https://github.com/kube-vip/kube-vip) 1.0.3
-  - [metallb](https://metallb.universe.tf/) 0.13.9
-  - [gateway-api-crds](https://github.com/kubernetes-sigs/gateway-api) 1.6.3
-- Add-ons
+- Application
   - [cert-manager](https://github.com/jetstack/cert-manager) 1.21.3
+  - [coredns](https://github.com/coredns/coredns) 1.14.6
   - [argocd](https://argoproj.github.io/) 3.5.12
   - [helm](https://helm.sh/) 3.22.2
+  - [metallb](https://metallb.universe.tf/) 0.13.9
   - [registry](https://github.com/distribution/distribution) 3.1.2
+  - [gateway-api-crds](https://github.com/kubernetes-sigs/gateway-api) 1.6.3
   - [metrics-server](https://github.com/kubernetes-sigs/metrics-server) 0.9.1
-  - [node-feature-discovery](https://github.com/kubernetes-sigs/node-feature-discovery) 0.19.0
-- Storage
+- Storage Plugin
   - [aws-ebs-csi-plugin](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) 0.5.0
   - [azure-csi-plugin](https://github.com/kubernetes-sigs/azuredisk-csi-driver) 1.10.0
   - [cinder-csi-plugin](https://github.com/kubernetes/cloud-provider-openstack/blob/master/docs/cinder-csi-plugin/using-cinder-csi-plugin.md) 1.30.0
   - [gcp-pd-csi-plugin](https://github.com/kubernetes-sigs/gcp-compute-persistent-disk-csi-driver) 1.9.2
   - [local-path-provisioner](https://github.com/rancher/local-path-provisioner) 0.0.37
   - [local-volume-provisioner](https://github.com/kubernetes-sigs/sig-storage-local-static-provisioner) 2.10.0
+  - [node-feature-discovery](https://github.com/kubernetes-sigs/node-feature-discovery) 0.19.0
 
 <!-- END ANSIBLE MANAGED BLOCK -->
 

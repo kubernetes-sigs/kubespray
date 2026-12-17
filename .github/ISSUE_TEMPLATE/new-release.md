@@ -12,11 +12,11 @@ Are there any PRs we should merge before cutting the release? Please link them i
 
 ## Release Checklist
 
-- [ ] Prepare the [changelog](#changelog) since the last release. Paste the output of `scripts/sync-notes.sh vX.Y.Z` between the markers below.
+- [ ] Prepare the [changelog](#changelog) since the last release and the [component versions](#component-versions). Replace both marked sections below with the output of `scripts/sync-notes.sh vX.Y.Z`.
 - [ ] At least one of the [approvers](https://github.com/kubernetes-sigs/kubespray/blob/master/OWNERS_ALIASES) must approve this release.
 - [ ] **For major releases (`vX.Y.0`) only:** Keep Kubernetes binary checksums and per-minor component mappings for the [supported Kubernetes versions](https://github.com/kubernetes-sigs/kubespray/blob/master/RELEASE.md#majorminor-releases-and-milestones).
 - [ ] **For major releases (`vX.Y.0`) only:** Remove hashes for [EOL Kubernetes versions](https://github.com/kubernetes/website/blob/main/content/en/releases/patch-releases.md) from the `*_checksums` variables.
-- [ ] [Refresh the release notes](https://github.com/kubernetes-sigs/kubespray/blob/master/RELEASE.md#release-note-creation) for the release commit.
+- [ ] [Refresh the release notes](https://github.com/kubernetes-sigs/kubespray/blob/master/RELEASE.md#release-note-creation) and component versions for the release commit.
 - [ ] Before tagging `vX.Y.Z`, run GitLab `daily-ci` for the release commit. Verify that the pipeline's commit SHA matches the release commit and review any jobs marked `allow_failure`.
   - GitLab pipeline:
 - [ ] An approver creates a new [GitHub release](https://github.com/kubernetes-sigs/kubespray/releases/new) with the tag `vX.Y.Z` and the release notes.
@@ -37,4 +37,8 @@ Are there any PRs we should merge before cutting the release? Please link them i
 
 <!-- release-changelog-end -->
 
-<!-- Add component versions here if applicable. -->
+## Component Versions
+
+<!-- release-components-start -->
+
+<!-- release-components-end -->

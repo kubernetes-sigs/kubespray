@@ -40,22 +40,59 @@ if [[ -n $issue ]]; then
   read_issue > "$tmp/original"
 fi
 
-# The generator includes the starting commit, so skip the previous tag itself.
 end=$(gh api "repos/$repo/commits/$branch" --jq .sha)
-start=$(gh api "repos/$repo/compare/$previous...$end?per_page=1" | jq -er '
-  if .status == "ahead" then .commits[0].sha
-  else error("Expected new commits since the previous release")
-  end')
+comparison=$(gh api "repos/$repo/compare/$previous...$end?per_page=1")
+jq -e '.status == "ahead"' <<< "$comparison" > /dev/null || die "Expected new commits since the previous release"
+
+# Reuse the list rendered by propagate_ansible_variables.yml at the release SHA.
+# Relative documentation links need a repository URL in issues and releases.
+git show "$end:README.md" | awk -v base="https://github.com/$repo/blob/$end/" '
+  { sub(/\r$/, "") }
+  $0 == "<!-- BEGIN ANSIBLE MANAGED BLOCK -->" { starts++; next }
+  $0 == "<!-- END ANSIBLE MANAGED BLOCK -->" { ends++; next }
+  starts && !ends {
+    if (/^  - \[/) count++
+    gsub(/\]\(docs\//, "](" base "docs/")
+    body = body $0 "\n"
+  }
+  END {
+    if (starts != 1 || ends != 1 || !count) exit 1
+    sub(/^\n+/, "", body)
+    sub(/\n+$/, "", body)
+    print "<details>"
+    printf "<summary>View all %d component versions</summary>\n\n", count
+    print body "\n\n</details>"
+  }
+' > "$tmp/components" || die "Expected one non-empty component list in $end:README.md"
+
+# Older generators include the start commit and filter by author. Newer ones
+# walk local first parents up to, but not including, the previous tag.
+help=$(release-notes generate --help)
+if [[ $help == *--required-author* ]]; then
+  start=$(jq -er '.commits[0].sha' <<< "$comparison")
+  generator_args=(--required-author="")
+else
+  start=$(jq -er '.base_commit.sha' <<< "$comparison")
+  repo_path=$(git rev-parse --git-common-dir)
+  # go-git rejects extensions.worktreeConfig. Give it just the commit history.
+  if git config --local --get extensions.worktreeConfig > /dev/null; then
+    repo_path="$tmp/history.git"
+    git --git-dir="$repo_path" init --quiet --bare
+    git rev-list "$end" | git pack-objects --quiet --stdout |
+      git --git-dir="$repo_path" index-pack --stdin > /dev/null
+  fi
+  generator_args=(--repo-path "$repo_path")
+fi
 echo "Generating notes for $version: $previous...$end ($branch)" >&2
 GITHUB_TOKEN=$(gh auth token --hostname github.com)
 export GITHUB_TOKEN
 release-notes generate --org kubernetes-sigs --repo kubespray --branch "$branch" \
-  --start-sha "$start" --end-sha "$end" --required-author="" --dependencies=false \
+  --start-sha "$start" --end-sha "$end" "${generator_args[@]}" --dependencies=false \
   --output "$tmp/notes"
 
 grep -q '[^[:space:]]' "$tmp/notes" || die "No release notes generated"
-if grep -qE '<!-- release-changelog-(start|end) -->' "$tmp/notes"; then
-  die "Generated notes contain a reserved changelog marker"
+if grep -qE '<!-- release-(changelog|components)-(start|end) -->' "$tmp/notes" "$tmp/components"; then
+  die "Generated notes contain a reserved release marker"
 fi
 if grep -q '^### Uncategorized[[:space:]]*$' "$tmp/notes"; then
   echo "Uncategorized PRs found. Check their kind/* labels and regenerate the notes." >&2
@@ -67,22 +104,30 @@ fi
 } > "$tmp/changelog"
 
 if [[ -z $issue ]]; then
-  cat "$tmp/changelog"
-  exit 0
+  sed -n '/^<!-- release-changelog-start -->$/,/^<!-- release-components-end -->$/p' \
+    .github/ISSUE_TEMPLATE/new-release.md > "$tmp/original"
 fi
 
 # Match whole marker lines and leave all other text, including line endings, intact.
-jq -Rsj --rawfile notes "$tmp/changelog" '
+jq -Rsj --rawfile notes "$tmp/changelog" --rawfile components "$tmp/components" '
   split("\n") as $lines |
   ($lines | map(rtrimstr("\r"))) as $text |
-  ($text | indices("<!-- release-changelog-start -->")) as $start |
-  ($text | indices("<!-- release-changelog-end -->")) as $end |
-  if ($start | length) != 1 or ($end | length) != 1 or $start[0] >= $end[0]
-  then error("Expected one ordered pair of release-changelog-start/end markers")
+  def marker($name):
+    ($text | indices("<!-- release-\($name) -->")) as $positions |
+    if ($positions | length) == 1 then $positions[0]
+    else error("Expected exactly one release-\($name) marker") end;
+  def section($start; $content):
+    ($lines[$start] | if endswith("\r") then "\r" else "" end) as $cr |
+    ($content | sub("[\r\n]+$"; "") | split("\n") | map(rtrimstr("\r") + $cr));
+  marker("changelog-start") as $a |
+  marker("changelog-end") as $b |
+  marker("components-start") as $c |
+  marker("components-end") as $d |
+  if $a < $b and $b < $c and $c < $d then
+    ($lines[:$a+1] + section($a; $notes) + $lines[$b:$c+1] +
+     section($c; $components) + $lines[$d:]) | join("\n")
   else
-    ($lines[$start[0]] | if endswith("\r") then "\r" else "" end) as $cr |
-    ($notes | sub("[\r\n]+$"; "") | split("\n") | map(rtrimstr("\r") + $cr)) as $new |
-    ($lines[:$start[0]+1] + $new + $lines[$end[0]:]) | join("\n")
+    error("Expected changelog and component markers in template order")
   end' "$tmp/original" > "$tmp/updated"
 
 if [[ ${3:-} != --update ]]; then

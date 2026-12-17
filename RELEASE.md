@@ -41,15 +41,15 @@ We announce each release on the [SIG Cluster Lifecycle mailing list](https://gro
 
 ## Release note creation
 
-Run [sync-notes.sh](scripts/sync-notes.sh) from the repository root with `gh` (authenticated), `jq`, and [release-notes](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md) installed.
+Fetch the previous tag and the latest commits on `master` (new series) or `release-X.Y` (patch release). Run [sync-notes.sh](scripts/sync-notes.sh) from the repository root with `gh` (authenticated), `jq`, and [release-notes](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md) installed.
 
 ```shell
-scripts/sync-notes.sh vX.Y.Z                        # Generate release notes
+scripts/sync-notes.sh vX.Y.Z                        # Generate release notes and component versions
 scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER           # Preview the updated issue
-scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER --update  # Update only the marked changelog
+scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER --update  # Replace both marked sections
 ```
 
-Verify that the printed SHA matches the release commit. If any PRs appear under `Uncategorized`, add the appropriate `kind/*` labels and regenerate the notes.
+Verify that the printed SHA matches the release commit. The script copies [Supported Components](README.md#supported-components) from that commit's README. Keep manual additions outside the markers. If any PRs appear under `Uncategorized`, add the appropriate `kind/*` labels and regenerate the notes.
 
 ## Container image creation
 

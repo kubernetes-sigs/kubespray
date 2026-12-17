@@ -1,22 +1,8 @@
 # Release Process
 
-The Kubespray Project is released on an as-needed basis. The process is as follows:
+The Kubespray Project is released on an as-needed basis. [Open a release proposal](https://github.com/kubernetes-sigs/kubespray/issues/new?template=new-release.md) and follow the [release checklist](.github/ISSUE_TEMPLATE/new-release.md#release-checklist) in the issue.
 
-1. An issue is proposing a new release with a changelog since the last release. Please see [a good sample issue](https://github.com/kubernetes-sigs/kubespray/issues/8325)
-1. At least one of the [approvers](OWNERS_ALIASES) must approve this release
-1. (Only for major releases) Keep Kubernetes binary checksums and per-minor component mappings for the default Kubernetes minor and the two previous minors (a support floor of `n-2`). The oldest `kubelet_checksums` entry determines `kube_version_min_required`.
-1. (Only for major releases) Remove hashes for [EOL versions](https://github.com/kubernetes/website/blob/main/content/en/releases/patch-releases.md) of kubernetes from `*_checksums` variables.
-1. Create the release note with [Kubernetes Release Notes Generator](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md). See the following `Release note creation` section for the details.
-1. Before tagging `vX.Y.Z`, run GitLab `daily-ci` for the release commit and verify the pipeline's commit SHA matches. Link the pipeline in the release issue and review any jobs marked `allow_failure`.
-1. An approver creates [new release in GitHub](https://github.com/kubernetes-sigs/kubespray/releases/new) using a version and tag name like `vX.Y.Z` and attaching the release notes
-1. (Only for major releases) An approver creates a release branch in the form `release-X.Y`
-1. (For major releases) On the `master` branch: bump the version in `galaxy.yml` to the next expected major release (X.y.0 with y = Y + 1), make a Pull Request.
-1. (For minor releases) On the `release-X.Y` branch: bump the version in `galaxy.yml` to the next expected minor release (X.Y.z with z = Z + 1), make a Pull Request.
-1. The corresponding version of the [quay.io/kubespray/kubespray:vX.Y.Z](https://quay.io/repository/kubespray/kubespray) container image is built and tagged. See the following `Container image creation` section for the details.
-1. The release issue is closed
-1. An announcement email is sent to `dev@kubernetes.io` with the subject `[ANNOUNCE] Kubespray $VERSION is released`
-1. The topic of the #kubespray channel is updated with `vX.Y.Z is released! | ...`
-1. Create/Update Issue for upgrading kubernetes and [k8s-conformance](https://github.com/cncf/k8s-conformance)
+We announce each release on the [SIG Cluster Lifecycle mailing list](https://groups.google.com/a/kubernetes.io/g/sig-cluster-lifecycle) and in the `#kubespray` Slack channel topic.
 
 ## Major/minor releases and milestones
 
@@ -36,6 +22,7 @@ The Kubespray Project is released on an as-needed basis. The process is as follo
   required per-minor component mappings are present. Other component versions are supported
   only when selected by the corresponding version mappings; a checksum entry alone does not
   imply support.
+  The oldest `kubelet_checksums` entry determines `kube_version_min_required`.
 
 * There is no unstable releases and no APIs, thus Kubespray doesn't follow
   [semver](https://semver.org/). Every version describes only a stable release.
@@ -54,17 +41,15 @@ The Kubespray Project is released on an as-needed basis. The process is as follo
 
 ## Release note creation
 
-You can create a release note with:
+Run [sync-notes.sh](scripts/sync-notes.sh) from the repository root with `gh` (authenticated), `jq`, and [release-notes](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md) installed.
 
 ```shell
-export GITHUB_TOKEN=<your-github-token>
-export ORG=kubernetes-sigs
-export REPO=kubespray
-release-notes generate --org "${ORG}" --repo "${REPO}" --repo-path "${PWD}" --start-sha <The start commit-id> --end-sha <The end commit-id> --dependencies=false --output=/tmp/kubespray-release-note
+scripts/sync-notes.sh vX.Y.Z                        # Generate release notes
+scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER           # Preview the updated issue
+scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER --update  # Update only the marked changelog
 ```
 
-If the release note file(/tmp/kubespray-release-note) contains "### Uncategorized" pull requests, those pull requests don't have a valid kind label(`kind/feature`, etc.).
-It is necessary to put a valid label on each pull request and run the above release-notes command again to get a better release note
+Verify that the printed SHA matches the release commit. If any PRs appear under `Uncategorized`, add the appropriate `kind/*` labels and regenerate the notes.
 
 ## Container image creation
 

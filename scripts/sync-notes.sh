@@ -7,15 +7,35 @@ die() {
 }
 
 version=${1:-}
-issue=${2:-}
-usage="Usage: $0 vX.Y.Z [ISSUE_NUMBER [--update]]"
-[[ $# -le 3 && ( $# -lt 3 || $3 == --update ) ]] || die "$usage"
-[[ $# -lt 2 || $issue =~ ^[1-9][0-9]*$ ]] || die "$usage"
+usage="Usage: $0 vX.Y.Z [ISSUE_NUMBER [--update]] [--end-sha SHA]"
 [[ $version =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "$usage"
 major=${BASH_REMATCH[1]}
 minor=${BASH_REMATCH[2]}
 patch=${BASH_REMATCH[3]}
 repo=kubernetes-sigs/kubespray
+shift
+
+issue=
+end_sha=
+update=false
+while (( $# )); do
+  case $1 in
+    --end-sha)
+      [[ -z $end_sha && ${2:-} =~ ^[[:xdigit:]]{7,40}$ ]] || die "$usage"
+      end_sha=$2
+      shift
+      ;;
+    --update)
+      [[ -n $issue && $update == false ]] || die "$usage"
+      update=true
+      ;;
+    *)
+      [[ -z $issue && $1 =~ ^[1-9][0-9]*$ ]] || die "$usage"
+      issue=$1
+      ;;
+  esac
+  shift
+done
 
 if (( patch == 0 )); then
   (( minor > 0 )) || die "Cannot infer the previous release for $version"
@@ -36,11 +56,21 @@ read_issue() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-if [[ -n $issue ]]; then
+if [[ -z $issue ]]; then
+  sed -n '/^<!-- release-changelog-start -->$/,/^<!-- release-components-end -->$/p' \
+    .github/ISSUE_TEMPLATE/new-release.md > "$tmp/original"
+else
   read_issue > "$tmp/original"
 fi
 
-end=$(gh api "repos/$repo/commits/$branch" --jq .sha)
+if [[ -z $end_sha ]]; then
+  end=$(gh api "repos/$repo/commits/$branch" --jq .sha)
+else
+  # Resolve abbreviated SHAs and reject commits outside the release branch.
+  end=$(gh api "repos/$repo/compare/$end_sha...$branch?per_page=1" |
+    jq -er 'select(.status == "ahead" or .status == "identical") | .base_commit.sha') ||
+    die "Expected a commit on $branch: $end_sha"
+fi
 comparison=$(gh api "repos/$repo/compare/$previous...$end?per_page=1")
 jq -e '.status == "ahead"' <<< "$comparison" > /dev/null || die "Expected new commits since the previous release"
 
@@ -103,11 +133,6 @@ fi
   cat "$tmp/notes"
 } > "$tmp/changelog"
 
-if [[ -z $issue ]]; then
-  sed -n '/^<!-- release-changelog-start -->$/,/^<!-- release-components-end -->$/p' \
-    .github/ISSUE_TEMPLATE/new-release.md > "$tmp/original"
-fi
-
 # Match whole marker lines and leave all other text, including line endings, intact.
 jq -Rsj --rawfile notes "$tmp/changelog" --rawfile components "$tmp/components" '
   split("\n") as $lines |
@@ -130,7 +155,7 @@ jq -Rsj --rawfile notes "$tmp/changelog" --rawfile components "$tmp/components" 
     error("Expected changelog and component markers in template order")
   end' "$tmp/original" > "$tmp/updated"
 
-if [[ ${3:-} != --update ]]; then
+if [[ $update == false ]]; then
   cat "$tmp/updated"
 elif cmp -s "$tmp/original" "$tmp/updated"; then
   echo "Issue #$issue is already up to date." >&2

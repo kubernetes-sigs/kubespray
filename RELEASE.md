@@ -49,7 +49,9 @@ scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER           # Preview the updated issue
 scripts/sync-notes.sh vX.Y.Z ISSUE_NUMBER --update  # Replace both marked sections
 ```
 
-Verify that the printed SHA matches the release commit. The script copies [Supported Components](README.md#supported-components) from that commit's README. Keep manual additions outside the markers. If any PRs appear under `Uncategorized`, add the appropriate `kind/*` labels and regenerate the notes.
+By default, the script uses the latest commit on the release's source branch. Append `--end-sha <SHA>` to any command to use a specific commit, such as the one tested by `daily-ci`. The script copies [Supported Components](README.md#supported-components) from that commit's README.
+
+Verify that the printed SHA matches the release commit. Keep manual additions outside the markers. If any PRs appear under `Uncategorized`, add the appropriate `kind/*` labels and regenerate the notes.
 
 ## Container image creation
 

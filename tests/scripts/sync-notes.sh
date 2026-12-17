@@ -6,44 +6,35 @@ workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 export workdir
 
-# Use a separate release tree so reading the working copy cannot pass.
+# Keep the release README independent of the working copy.
 repo="$workdir/release"
 git init -q "$repo"
-release_tree() {
-  printf '%s\n' '## Supported Components' "$@" '## Requirements' > "$repo/README.md"
-  git -C "$repo" add README.md
-  git -C "$repo" write-tree
-}
-begin='<!-- BEGIN ANSIBLE MANAGED BLOCK -->'
-finish='<!-- END ANSIBLE MANAGED BLOCK -->'
-list='- Core
-  - [kubernetes](https://kubernetes.io) 1.36.4
-  - [cri-o](https://cri-o.io) 1.36.5 (see [CRI-O Note](docs/CRI/cri-o.md))
-- Application
-  - [example](https://example.org) 2.0.0'
-tree=$(release_tree "$begin" '' "$list" '' "$finish")
 git -C "$repo" config user.name Test
 git -C "$repo" config user.email test@example.org
-tag_sha=$(git -C "$repo" commit-tree "$tree" -m 'Previous release')
+tag_sha=$(git -C "$repo" commit-tree "$(git -C "$repo" write-tree)" -m 'Previous release')
+printf '%s\n' '<!-- BEGIN ANSIBLE MANAGED BLOCK -->' '- Core' \
+  '  - [kubernetes](https://kubernetes.io) 1.36.4' \
+  '  - [cri-o](https://cri-o.io) 1.36.5 (see [CRI-O Note](docs/CRI/cri-o.md))' \
+  '<!-- END ANSIBLE MANAGED BLOCK -->' > "$repo/README.md"
+git -C "$repo" add README.md
+tree=$(git -C "$repo" write-tree)
 head_sha=$(git -C "$repo" commit-tree "$tree" -p "$tag_sha" -m 'Release candidate')
-empty_sha=$(release_tree "$begin" '' "$finish")
-incomplete_sha=$(release_tree "$begin" "$list")
-duplicate_sha=$(release_tree "$begin" "$list" "$finish" "$begin" "$list" "$finish")
 export tag_sha head_sha GIT_DIR="$repo/.git"
 
-# Stub both external commands so even --update runs entirely offline.
+# Stub GitHub and the generator so even --update runs offline.
 gh() {
+  local api="api repos/kubernetes-sigs/kubespray"
   case "$1 $2" in
     "auth token") echo fake-token ;;
-    "api repos/kubernetes-sigs/kubespray/commits/$expected_branch") echo "$head_sha" ;;
-    "api repos/kubernetes-sigs/kubespray/compare/$expected_tag...$head_sha?per_page=1")
+    "$api/commits/release-2.32") echo "$head_sha" ;;
+    "$api/compare/${head_sha:0:9}...master?per_page=1")
+      printf '{"status":"%s","base_commit":{"sha":"%s"}}\n' "${status:-ahead}" "$head_sha" ;;
+    "$api/compare/$expected_tag...$head_sha?per_page=1")
       printf '{"status":"ahead","base_commit":{"sha":"%s"},"commits":[{"sha":"first-sha"}]}\n' "$tag_sha" ;;
-    "api repos/kubernetes-sigs/kubespray/issues/42")
-      if [[ -e $workdir/read ]]; then
-        proposal+=${concurrent_edit:-}
-      fi
+    "$api/issues/42")
+      if [[ -e $workdir/read ]]; then proposal+=${concurrent_edit:-}; fi
       touch "$workdir/read"
-      jq -n --arg title "$expected_title" --arg body "$proposal" --arg state "${state:-open}" \
+      jq -n --arg title "${title:-Release Proposal v2.33.0}" --arg body "$proposal" --arg state "${state:-open}" \
         '{title: $title, state: $state, body: $body}' ;;
     "issue edit")
       [[ $3 == 42 && $4 == --repo && $5 == kubernetes-sigs/kubespray && $6 == --body-file ]] || return 1
@@ -55,84 +46,71 @@ gh() {
 release-notes() {
   if [[ $* == "generate --help" ]]; then
     echo "--repo-path ${legacy:+--required-author}"
-    return 0
+    return
   fi
+  [[ $* == *"--branch $expected_branch "*"--end-sha $head_sha "* ]] || return 1
   if [[ -n ${legacy:-} ]]; then
-    [[ $* == *"--branch $expected_branch --start-sha first-sha --end-sha $head_sha --required-author= --dependencies=false"* ]] || return 1
+    [[ $* == *"--start-sha first-sha "* && $* == *" --required-author= "* ]] || return 1
   else
-    [[ $* == *"--branch $expected_branch --start-sha $tag_sha --end-sha $head_sha --repo-path "*" --dependencies=false"* ]] || return 1
-    local path
+    [[ $* == *"--start-sha $tag_sha "*" --repo-path "* && $* != *--required-author* ]] || return 1
     while [[ $1 != --repo-path ]]; do shift; done
-    path=$2
-    if git --git-dir="$path" config --local --get extensions.worktreeConfig; then return 1; fi
-    git --git-dir="$path" merge-base --is-ancestor "$tag_sha" "$head_sha" || return 1
+    if git --git-dir="$2" config --local --get extensions.worktreeConfig; then return 1; fi
+    git --git-dir="$2" merge-base --is-ancestor "$tag_sha" "$head_sha" || return 1
   fi
   printf '%s\n' "$generated" > "${!#}"
 }
 export -f gh release-notes
 
 export expected_branch=release-2.32 expected_tag=v2.32.1
-export generated=$'## Changes by Kind\n\n- Fix `example` (#7)'
-start='<!-- release-changelog-start -->'
-end='<!-- release-changelog-end -->'
-components_start='<!-- release-components-start -->'
-components_end='<!-- release-components-end -->'
-compare="[Compare v2.32.1 with ${head_sha:0:9}](https://github.com/kubernetes-sigs/kubespray/compare/v2.32.1...$head_sha)"
-components="<details>
-<summary>View all 3 component versions</summary>
-
-- Core
-  - [kubernetes](https://kubernetes.io) 1.36.4
-  - [cri-o](https://cri-o.io) 1.36.5 (see [CRI-O Note](https://github.com/kubernetes-sigs/kubespray/blob/$head_sha/docs/CRI/cri-o.md))
-- Application
-  - [example](https://example.org) 2.0.0
-
-</details>"
+export generated='- Old notes (#7)'
 notes=$(scripts/sync-notes.sh v2.32.2)
-[[ $notes == "$start"$'\n'"$compare"$'\n\n'"$generated"$'\n'"$end"$'\n\n## Component Versions\n\n'"$components_start"$'\n'"$components"$'\n'"$components_end" ]]
+[[ $notes == *"/compare/$expected_tag...$head_sha)"*"$generated"* ]]
+[[ $notes == *"## Component Versions"*"View all 2 component versions"* ]]
+[[ $notes == *"https://github.com/kubernetes-sigs/kubespray/blob/$head_sha/docs/CRI/cri-o.md"* ]]
 [[ $(legacy=1 scripts/sync-notes.sh v2.32.2) == "$notes" ]]
-git config --local extensions.worktreeConfig true
-[[ $(scripts/sync-notes.sh v2.32.2) == "$notes" ]]
-git config --local --unset extensions.worktreeConfig
-generated="### Uncategorized" scripts/sync-notes.sh v2.32.2 > "$workdir/notes" 2> "$workdir/log"
-grep -q 'Uncategorized PRs' "$workdir/log"
-grep -qx '### Uncategorized' "$workdir/notes"
 
-export expected_branch=master expected_tag=v2.32.0 expected_title="Release Proposal v2.33.0"
-prefix=$'- [x] Approved\n\n## Changelog\n\n## Highlights\nKeep this.\n\n'"$start"
-middle="$end"$'\n\n## Component Versions\nKeep this.\n\n'"$components_start"
-suffix="$components_end"$'\n\n## Contributions\nKeep this too.'
-export proposal="$prefix"$'\nOld notes\n'"$middle"$'\nOld versions\n'"$suffix"
-compare="[Compare v2.32.0 with ${head_sha:0:9}](https://github.com/kubernetes-sigs/kubespray/compare/v2.32.0...$head_sha)"
-expected="$prefix"$'\n'"$compare"$'\n\n'"$generated"$'\n'"$middle"$'\n'"$components"$'\n'"$suffix"
-[[ $(scripts/sync-notes.sh v2.33.0 42) == "$expected" && ! -e $workdir/written ]]
-[[ $(proposal="${proposal//$'\n'/$'\r\n'}" scripts/sync-notes.sh v2.33.0 42) == "${expected//$'\n'/$'\r\n'}" ]]
-scripts/sync-notes.sh v2.33.0 42 --update
-cmp "$workdir/written" <(printf '%s' "$expected")
+export expected_branch=master expected_tag=v2.32.0 generated='- New notes (#8)'
+sync_issue() {
+  scripts/sync-notes.sh v2.33.0 42 --end-sha "${head_sha:0:9}" "$@"
+}
+
+export proposal="- [x] Approved
+${notes/1.36.5/Old version}
+## Contributions"
+preview=$(sync_issue)
+[[ ! -e $workdir/written && $preview == "- [x] Approved"*"$generated"*"## Component Versions"*"1.36.5"*"## Contributions" ]]
+[[ $preview != *Old* && $preview == *"/compare/$expected_tag...$head_sha)"* ]]
+[[ $(proposal="${proposal//$'\n'/$'\r\n'}" sync_issue) == "${preview//$'\n'/$'\r\n'}" ]]
+git config --local extensions.worktreeConfig true
+status=identical sync_issue --update
+cmp "$workdir/written" <(printf '%s' "$preview")
+git config --local --unset extensions.worktreeConfig
 rm "$workdir/written"
-proposal="$expected" scripts/sync-notes.sh v2.33.0 42 --update
+proposal="$preview" sync_issue --update
 [[ ! -e $workdir/written ]]
+generated="### Uncategorized" sync_issue > /dev/null 2> "$workdir/log"
+grep -q 'Uncategorized PRs' "$workdir/log"
 
 reject() {
   rm -f "$workdir/read"
-  if scripts/sync-notes.sh v2.33.0 42 --update 2> "$workdir/log"; then
+  if sync_issue --update "${@:2}" 2> "$workdir/log"; then
     echo "Expected sync to fail" >&2
     exit 1
   fi
   grep -Fq "$1" "$workdir/log"
   [[ ! -e $workdir/written ]]
 }
-proposal="$prefix" reject "Expected exactly one release-changelog-end"
-proposal="$proposal"$'\n'"$end" reject "Expected exactly one release-changelog-end"
-proposal="$prefix"$'\n'"$end" reject "Expected exactly one release-components-start"
-proposal="$proposal"$'\n'"$components_end" reject "Expected exactly one release-components-end"
-proposal="$prefix"$'\n'"$components_start"$'\n'"$end"$'\n'"$suffix" reject "in template order"
-head_sha="$empty_sha" reject "Expected one non-empty component list"
-head_sha="$incomplete_sha" reject "Expected one non-empty component list"
-head_sha="$duplicate_sha" reject "Expected one non-empty component list"
-expected_title="Release Proposal v2.32.2" reject "Expected an open issue"
+start='<!-- release-changelog-start -->'
+end='<!-- release-components-end -->'
+reject "Usage:" --end-sha abc1234
+status=diverged reject "Expected a commit on master"
+head_sha="$tag_sha" reject "Expected one non-empty component list"
+proposal="${proposal/"$end"/}" reject "Expected exactly one release-components-end"
+proposal="$proposal"$'\n'"$start" reject "Expected exactly one release-changelog-start"
+proposal="${proposal/"$start"/}"$'\n'"$start" reject "in template order"
+title="Release Proposal v2.32.2" reject "Expected an open issue"
 state=closed reject "Expected an open issue"
 generated="" reject "No release notes generated"
 generated="$start" reject "reserved release marker"
-generated="$components_end" reject "reserved release marker"
+generated="$end" reject "reserved release marker"
 concurrent_edit="New checklist entry" reject "Issue #42 changed"

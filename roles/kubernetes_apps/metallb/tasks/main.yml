@@ -9,14 +9,25 @@
 # The addresspools.metallb.io CRD was removed upstream in MetalLB 0.14.2.
 # Deleting the CRD also deletes every AddressPool object, so refuse to upgrade
 # while legacy AddressPool resources still exist instead of silently losing them.
-- name: Kubernetes Apps | Check for legacy MetalLB AddressPool resources
+# Both kubectl calls below fail the play on errors: "unable to check" must not be
+# treated as "no resources", otherwise the later CRD deletion could destroy pools.
+- name: Kubernetes Apps | Check for legacy MetalLB AddressPool CRD
+  command:
+    cmd: "{{ bin_dir }}/kubectl get crd addresspools.metallb.io --ignore-not-found -o name"
+  register: metallb_legacy_addresspool_crd
+  changed_when: false
+  when:
+    - inventory_hostname == groups['kube_control_plane'][0]
+
+- name: Kubernetes Apps | List legacy MetalLB AddressPool resources
   command:
     cmd: "{{ bin_dir }}/kubectl get addresspools.metallb.io --all-namespaces -o json"
   register: metallb_legacy_addresspools
   changed_when: false
-  failed_when: false
   when:
     - inventory_hostname == groups['kube_control_plane'][0]
+    - metallb_legacy_addresspool_crd is defined
+    - metallb_legacy_addresspool_crd.stdout | trim | length > 0
 
 - name: Kubernetes Apps | Fail on legacy MetalLB AddressPool resources
   fail:
@@ -28,9 +39,10 @@
       kubectl get addresspools.metallb.io --all-namespaces
   when:
     - inventory_hostname == groups['kube_control_plane'][0]
+    - metallb_legacy_addresspool_crd is defined
+    - metallb_legacy_addresspool_crd.stdout | trim | length > 0
     - metallb_legacy_addresspools is defined
-    - metallb_legacy_addresspools.rc == 0
-    - (metallb_legacy_addresspools.stdout | from_json).items | length > 0
+    - (metallb_legacy_addresspools.stdout | from_json)['items'] | length > 0
 
 - name: Kubernetes Apps | Lay Down MetalLB
   become: true
@@ -161,6 +173,9 @@
     - metallb_legacy_webhook_service.rc == 0
     - "(metallb_legacy_webhook_service.stdout | from_json).spec.selector | default({}) == {'component': 'controller'}"
 
+# Only delete the removed CRD once kubectl has successfully listed an empty set
+# of legacy AddressPool resources across all namespaces. If the CRD is already
+# gone there is nothing to delete; any kubectl error failed the play earlier.
 - name: Kubernetes Apps | Delete MetalLB AddressPool CRD
   kube:
     name: addresspools.metallb.io
@@ -170,3 +185,7 @@
   become: true
   when:
     - inventory_hostname == groups['kube_control_plane'][0]
+    - metallb_legacy_addresspool_crd is defined
+    - metallb_legacy_addresspool_crd.stdout | trim | length > 0
+    - metallb_legacy_addresspools is defined
+    - (metallb_legacy_addresspools.stdout | from_json)['items'] | length == 0

@@ -243,7 +243,7 @@ cilium_operator_extra_volume_mounts:
 ## Choose Cilium version
 
 ```yml
-cilium_version: "1.20.5"
+cilium_version: "1.20.6"
 ```
 
 ## Add variable to config

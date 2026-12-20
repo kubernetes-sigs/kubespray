@@ -28,6 +28,21 @@
   when:
     - kube_vip_control_plane_health_check_address_normalized != ''
 
+- name: Kube-vip | Validate control plane health check settings
+  vars:
+    kube_vip_health_check_version: "{{ kube_vip_image_tag | regex_replace('^v', '') }}"
+  assert:
+    that:
+      - kube_vip_health_check_version is match('^[0-9]+[.][0-9]+[.][0-9]+$')
+      - kube_vip_health_check_version is version('1.2.0', '>=', version_type='semver')
+      - kube_vip_control_plane_health_check_period_seconds is none or kube_vip_control_plane_health_check_period_seconds | string is match('^[1-9][0-9]*$')
+      - kube_vip_control_plane_health_check_timeout_seconds is none or kube_vip_control_plane_health_check_timeout_seconds | string is match('^[1-9][0-9]*$')
+    fail_msg: >-
+      BGP health checks require a kube-vip release tag of v1.2.0 or newer
+      and positive integer values for the polling period and timeout when set.
+  when:
+    - kube_vip_control_plane_health_check_address | default('', true) | string | trim != ''
+
 - name: Kube-vip | Check if super-admin.conf exists
   stat:
     path: "{{ kube_config_dir }}/super-admin.conf"

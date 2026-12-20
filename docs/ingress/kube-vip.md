@@ -69,21 +69,28 @@ kube_vip_bgppeers:
 Without leader election every control-plane node announces the VIP over BGP, so an upstream router using ECMP keeps
 sending traffic to a node whose kube-apiserver is down. kube-vip >= v1.2.0 can poll an HTTP endpoint and
 [withdraw the BGP route while the control plane is unhealthy](https://kube-vip.io/docs/usage/bgp-health-check/).
-Set `kube_vip_control_plane_health_check_address` to enable it, requiring `kube_vip_version` >= `1.2.0`:
+
+Set `kube_vip_control_plane_health_check_address` to enable the check. Use kube-vip v1.2.4 or later
+when possible. The minimum supported release is v1.2.0, including when overriding `kube_vip_image_tag`.
+The polling period and timeout must be positive integers in seconds.
+
+If a local proxy listens on localhost, use the node’s own API server address covered by its certificate.
+A proxy can forward checks to healthy peers and hide a local failure.
 
 ```yaml
-kube_vip_version: 1.2.4
+# If your current version is older than v1.2.0, set kube_vip_version to 1.2.4 or newer.
 kube_vip_control_plane_health_check_address: https://localhost:6443/livez
 # kube_vip_control_plane_health_check_period_seconds: 5
 # kube_vip_control_plane_health_check_timeout_seconds: 3
 # kube_vip_control_plane_health_check_failure_threshold: 3
-# kube_vip_control_plane_health_check_ca_path: /etc/kubernetes/pki/ca.crt
+kube_vip_control_plane_health_check_ca_path: /etc/kubernetes/pki/ca.crt
 ```
 
 `kube_vip_control_plane_health_check_ca_path` is only needed when the endpoint uses a certificate the health check
 client cannot verify with the system trust store, such as the cluster's own CA. The file must exist at that path on
 every node running kube-vip, since it is mounted read-only into the kube-vip pod. With the default layout the cluster
 CA is at `/etc/kubernetes/ssl/ca.crt` and is also reachable via the `/etc/kubernetes/pki` compatibility symlink.
+
 If using [control plane load-balancing](https://kube-vip.io/docs/about/architecture/#control-plane-load-balancing):
 
 ```yaml

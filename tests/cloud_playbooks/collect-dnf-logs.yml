@@ -1,0 +1,35 @@
+---
+- name: Collect DNF diagnostics from failed Rocky Linux CI jobs
+  hosts: all
+  gather_facts: false
+  # An unreachable VM must not delay log collection from its peers.
+  strategy: ansible.builtin.free
+  tasks:
+    - name: Create a private directory for filtered logs
+      tempfile:
+        state: directory
+      register: dnf_logs
+
+    - name: Collect filtered logs
+      block:
+        - name: Filter DNF logs on the VM before fetching them
+          script:
+            cmd: files/filter_dnf_logs.py {{ dnf_logs.path }}
+            executable: /usr/bin/python3
+          no_log: true
+
+        - name: Fetch DNF diagnostics
+          fetch:
+            src: "{{ dnf_logs.path }}/{{ item }}"
+            dest: "{{ lookup('env', 'CI_PROJECT_DIR') }}/cluster-dump/{{ inventory_hostname }}/{{ item }}"
+            flat: true
+            fail_on_missing: false
+          loop:
+            - dnf.log
+            - dnf.librepo.log
+            - dnf.rpm.log
+      always:
+        - name: Remove filtered logs from the VM
+          file:
+            path: "{{ dnf_logs.path }}"
+            state: absent

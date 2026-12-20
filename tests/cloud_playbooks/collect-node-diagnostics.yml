@@ -1,0 +1,31 @@
+---
+- name: Collect diagnostics from failed KubeVirt jobs
+  hosts: all
+  gather_facts: false
+  strategy: ansible.builtin.free
+  vars:
+    ansible_ssh_common_args: -o ConnectionAttempts=1
+  tasks:
+    - name: Inspect node resources, package managers and Kubernetes services
+      become: true
+      shell:
+        cmd: |
+          date -u
+          df -h --output=target,avail,iavail / /var
+          grep -h -e '^MemAvailable:' -e '^SwapFree:' -e '^oom_kill ' /proc/meminfo /proc/vmstat
+          ps -C apt,apt-get,dpkg,dnf,dnf5,yum,rpm,zypper,packagekitd -o pid,comm,state,etimes,wchan
+          systemctl show -p Id,LoadState,ActiveState,SubState,Result kubelet containerd crio
+          if command -v dnf >/dev/null && ! python3 -; then echo 'DNF collection failed'; fi
+        stdin: "{{ lookup('file', 'filter_dnf_logs.py') }}"
+      register: diagnostics
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+      no_log: true
+
+    - name: Save available diagnostics alongside the cluster dump
+      delegate_to: localhost
+      copy:
+        content: "{{ diagnostics.stdout | default('Node unreachable or collection failed', true) }}\n"
+        dest: "{{ lookup('env', 'CI_PROJECT_DIR') }}/cluster-dump/{{ inventory_hostname }}.txt"
+        mode: "0600"

@@ -22,7 +22,7 @@ Are there any PRs we should merge before cutting the release? Please link them i
 - [ ] An approver creates a new [GitHub release](https://github.com/kubernetes-sigs/kubespray/releases/new) with the tag `vX.Y.Z` and the release notes.
 - [ ] **For major releases (`vX.Y.0`) only:** An approver creates the `release-X.Y` branch.
 - [ ] **For major releases (`vX.Y.0`) only:** Open a PR against `master` to bump `galaxy.yml` to `X.(Y+1).0`.
-- [ ] **For minor releases (`Z > 0`) only:** Open a PR against `release-X.Y` to bump `galaxy.yml` to `X.Y.(Z+1)`.
+- [ ] Open a PR against `release-X.Y` to bump `galaxy.yml` to `X.Y.(Z+1)` (`X.Y.1` for a new branch).
 - [ ] [Build, tag and push](https://github.com/kubernetes-sigs/kubespray/blob/master/RELEASE.md#container-image-creation) `quay.io/kubespray/kubespray:vX.Y.Z`.
 - [ ] Send an announcement email to `sig-cluster-lifecycle@kubernetes.io` with the subject `[ANNOUNCE] Kubespray vX.Y.Z is released`.
 - [ ] Update the `#kubespray` Slack channel topic with `vX.Y.Z is released! | ...`.

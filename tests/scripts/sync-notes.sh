@@ -31,7 +31,7 @@ gh() {
       printf '{"status":"%s","base_commit":{"sha":"%s"}}\n' "${status:-ahead}" "$head_sha" ;;
     "$api/compare/$expected_tag...$head_sha?per_page=100")
       [[ $3 == --paginate ]] || return 1
-      printf '{"status":"ahead","base_commit":{"sha":"%s"},"total_commits":%s,"commits":[{"sha":"first-sha","author":{"type":"User","login":"Alex"}}]}\n' "$tag_sha" "${total:-5}"
+      printf '{"status":"ahead","base_commit":{"sha":"%s"},"total_commits":%s,"commits":[{"author":{"type":"User","login":"Alex"}}]}\n' "$tag_sha" "${total:-5}"
       echo '{"commits":[{"author":{"type":"Bot","login":"ci"}},{"author":{"type":"User","login":"k8s-infra-cherrypick-robot"}},
                         {"author":{"type":"User","login":"Alex"}},{"author":{"type":"User","login":"Sam"}}]}' ;;
     "$api/commits?sha=$tag_sha&author=Alex&per_page=1") echo '[{}]' ;;
@@ -54,14 +54,10 @@ release-notes() {
     return
   fi
   [[ $* == *"--branch $expected_branch "*"--end-sha $head_sha "* ]] || return 1
-  if [[ -n ${legacy:-} ]]; then
-    [[ $* == *"--start-sha first-sha "* && $* == *" --required-author= "* ]] || return 1
-  else
-    [[ $* == *"--start-sha $tag_sha "*" --repo-path "* && $* != *--required-author* ]] || return 1
-    while [[ $1 != --repo-path ]]; do shift; done
-    if git --git-dir="$2" config --local --get extensions.worktreeConfig; then return 1; fi
-    git --git-dir="$2" merge-base --is-ancestor "$tag_sha" "$head_sha" || return 1
-  fi
+  [[ $* == *"--start-sha $tag_sha "*" --repo-path "* && $* != *--required-author* ]] || return 1
+  while [[ $1 != --repo-path ]]; do shift; done
+  if git --git-dir="$2" config --local --get extensions.worktreeConfig; then return 1; fi
+  git --git-dir="$2" merge-base --is-ancestor "$tag_sha" "$head_sha" || return 1
   printf '%s\n' "$generated" > "${!#}"
 }
 export -f gh release-notes
@@ -74,7 +70,6 @@ notes=$(scripts/sync-notes.sh v2.32.2)
 [[ $notes == *"https://github.com/kubernetes-sigs/kubespray/blob/$head_sha/docs/CRI/cri-o.md"* ]]
 [[ $notes == *"## Contributions"*"Since $expected_tag, "*"**1 PR**"*"**2 community members**"* ]]
 [[ $notes == *"Thank you to @Alex for your continued contributions."*"**1 first-time contributor**: @Sam!"* ]]
-[[ $(legacy=1 scripts/sync-notes.sh v2.32.2) == "$notes" ]]
 
 export expected_branch=master expected_tag=v2.32.0 generated='- New notes (#8)'
 sync_issue() {
@@ -111,6 +106,7 @@ start='<!-- release-changelog-start -->'
 end='<!-- release-components-end -->'
 contributions='<!-- release-contributions-end -->'
 reject "Usage:" --end-sha abc1234
+legacy=1 reject "Use release-notes v0.21.0 or later"
 status=diverged reject "Expected a commit on master"
 total=6 reject "Incomplete commit history"
 head_sha="$tag_sha" reject "Expected one non-empty component list"

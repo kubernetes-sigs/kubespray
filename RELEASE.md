@@ -41,7 +41,7 @@ We announce each release on the [SIG Cluster Lifecycle mailing list](https://gro
 
 ## Release note creation
 
-Fetch the previous tag and the latest commits on `master` (new series) or `release-X.Y` (patch release). Run [sync-notes.sh](scripts/sync-notes.sh) from the repository root with `gh` (authenticated), `jq`, and [release-notes](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md) installed.
+Fetch the previous tag and the latest commits on `master` (new series) or `release-X.Y` (patch release). Run [sync-notes.sh](scripts/sync-notes.sh) from the repository root with `gh` (authenticated), `jq`, and [release-notes](https://github.com/kubernetes/release/blob/master/cmd/release-notes/README.md) v0.21.0 or later. Earlier versions select commits by date and can include changes outside the release range.
 
 ```shell
 scripts/sync-notes.sh vX.Y.Z                        # Generate the changelog, component versions and contributions

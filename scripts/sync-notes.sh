@@ -46,6 +46,10 @@ else
   branch="release-$major.$minor"
 fi
 
+# Older generators filter the branch by commit dates, not by the requested SHA range.
+help=$(release-notes generate --help)
+[[ $help != *--required-author* ]] || die "Use release-notes v0.21.0 or later to select commits by Git history."
+
 read_issue() {
   gh api "repos/$repo/issues/$issue" | jq -ej --arg title "Release Proposal $version" '
     if .state == "open" and .title == $title and (has("pull_request") | not)
@@ -76,7 +80,7 @@ comparison=$(gh api "repos/$repo/compare/$previous...$end?per_page=100" --pagina
   if $page.status != "ahead" then error("Expected new commits since the previous release")
   elif ($commits | length) != $page.total_commits then error("Incomplete commit history")
   # GitHub lists the Kubernetes cherry-pick robot as a regular user.
-  else {base: $page.base_commit.sha, first: $commits[0].sha,
+  else {base: $page.base_commit.sha,
         authors: ([$commits[].author | select(.type == "User" and .login != "k8s-infra-cherrypick-robot") | .login]
                   | unique_by(ascii_downcase))}
   end')
@@ -103,29 +107,19 @@ git show "$end:README.md" | awk -v base="https://github.com/$repo/blob/$end/" '
   }
 ' > "$tmp/components" || die "Expected one non-empty component list in $end:README.md"
 
-# Older generators include the start commit and filter by author. Newer ones
-# walk local first parents up to, but not including, the previous tag.
-help=$(release-notes generate --help)
-if [[ $help == *--required-author* ]]; then
-  start=$(jq -er '.first' <<< "$comparison")
-  generator_args=(--required-author="")
-else
-  start=$base
-  repo_path=$(git rev-parse --git-common-dir)
-  # go-git rejects extensions.worktreeConfig. Give it just the commit history.
-  if git config --local --get extensions.worktreeConfig > /dev/null; then
-    repo_path="$tmp/history.git"
-    git --git-dir="$repo_path" init --quiet --bare
-    git rev-list "$end" | git pack-objects --quiet --stdout |
-      git --git-dir="$repo_path" index-pack --stdin > /dev/null
-  fi
-  generator_args=(--repo-path "$repo_path")
+repo_path=$(git rev-parse --git-common-dir)
+# go-git rejects extensions.worktreeConfig. Give it just the commit history.
+if git config --local --get extensions.worktreeConfig > /dev/null; then
+  repo_path="$tmp/history.git"
+  git --git-dir="$repo_path" init --quiet --bare
+  git rev-list "$end" | git pack-objects --quiet --stdout |
+    git --git-dir="$repo_path" index-pack --stdin > /dev/null
 fi
 echo "Generating notes for $version: $previous...$end ($branch)" >&2
 GITHUB_TOKEN=$(gh auth token --hostname github.com)
 export GITHUB_TOKEN
 release-notes generate --org kubernetes-sigs --repo kubespray --branch "$branch" \
-  --start-sha "$start" --end-sha "$end" "${generator_args[@]}" --dependencies=false \
+  --start-sha "$base" --end-sha "$end" --repo-path "$repo_path" --dependencies=false \
   --output "$tmp/notes"
 
 grep -q '[^[:space:]]' "$tmp/notes" || die "No release notes generated"

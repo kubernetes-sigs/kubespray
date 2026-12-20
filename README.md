@@ -112,9 +112,15 @@ Note:
 - Core
   - [kubernetes](https://github.com/kubernetes/kubernetes) 1.37.4
   - [etcd](https://github.com/etcd-io/etcd) 3.7.5
-  - [docker](https://www.docker.com/) 28.3
+- Container Runtimes
   - [containerd](https://containerd.io/) 2.3.8
+  - [docker](https://www.docker.com/) 28.3
   - [cri-o](https://cri-o.io/) 1.37.5 (experimental: see [CRI-O Note](docs/CRI/cri-o.md). Only on fedora, ubuntu and centos based OS)
+  - [runc](https://github.com/opencontainers/runc) 1.5.3
+  - [crun](https://github.com/containers/crun) 1.17
+  - [youki](https://github.com/youki-dev/youki) 0.7.0
+  - [kata-containers](https://github.com/kata-containers/kata-containers) 3.32.0
+  - [gvisor](https://gvisor.dev/) 20260817.0
 - Network Plugin
   - [cni-plugins](https://github.com/containernetworking/plugins) 1.10.0
   - [calico](https://github.com/projectcalico/calico) 3.33.1
@@ -131,6 +137,8 @@ Note:
   - [helm](https://helm.sh/) 3.22.2
   - [metallb](https://metallb.universe.tf/) 0.13.9
   - [registry](https://github.com/distribution/distribution) 3.1.4
+  - [gateway-api-crds](https://github.com/kubernetes-sigs/gateway-api) 1.6.3
+  - [metrics-server](https://github.com/kubernetes-sigs/metrics-server) 0.9.1
 - Storage Plugin
   - [aws-ebs-csi-plugin](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) 0.5.0
   - [azure-csi-plugin](https://github.com/kubernetes-sigs/azuredisk-csi-driver) 1.10.0

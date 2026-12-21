@@ -62,6 +62,7 @@ Existing pods keep their IP addresses. While the datastore is locked, new pods d
 
 Before you run it, make sure that `calico-node` runs `calico_version` and is ready on all nodes.
 If the playbook stops, fix the problem and run it again. It continues the migration.
+If the import fails, delete the Calico CRDs before you run it again: `kubectl delete $(kubectl get crds -o name | grep projectcalico.org)`.
 
 ### Optional : Define network backend
 

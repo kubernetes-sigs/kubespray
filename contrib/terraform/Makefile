@@ -1,4 +1,4 @@
-providers := openstack aws exoscale hetzner vsphere opennebula upcloud
+providers := openstack aws exoscale hetzner vsphere upcloud
 
 .PHONY: validate $(providers)
 

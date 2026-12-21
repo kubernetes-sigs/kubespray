@@ -1,4 +1,27 @@
 ---
+# https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/
+- name: Configure logind for graceful node shutdown
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - kubelet_shutdown_grace_period | string is search('[1-9]')
+  tags:
+    - kubelet
+    - kubeadm
+  block:
+    - name: Ensure systemd-logind drop-in directory exists
+      file:
+        path: /etc/systemd/logind.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Mask unattended-upgrades logind drop-in
+      file:
+        src: /dev/null
+        dest: /etc/systemd/logind.conf.d/unattended-upgrades-logind-maxdelay.conf
+        state: link
+        force: true
+      notify: Kubelet | restart kubelet
+
 - name: Set kubelet api version to v1beta1
   set_fact:
     kubeletConfig_api_version: v1beta1

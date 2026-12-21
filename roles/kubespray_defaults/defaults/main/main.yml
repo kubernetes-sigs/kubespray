@@ -641,7 +641,11 @@ ssl_ca_dirs: "{{ ssl_ca_dirs_per_os_family[ansible_facts['os_family']] | d([]) }
 first_kube_control_plane: "{{ groups['kube_control_plane'] | first }}"
 # Vars for pointing to kubernetes api endpoints
 kube_apiserver_address: "{{ hostvars[inventory_hostname]['main_ip'] }}"
-first_kube_control_plane_address: "{{ hostvars[groups['kube_control_plane'][0]]['main_access_ip'] }}"
+# The inventory fallback covers a first control plane excluded by --limit without a fact cache
+first_kube_control_plane_address: >-
+  {{ hostvars[groups['kube_control_plane'][0]]['main_access_ip']
+     | default(hostvars[groups['kube_control_plane'][0]]['access_ip' if ipv4_stack else 'access_ip6'], true)
+     | default(hostvars[groups['kube_control_plane'][0]]['ip' if ipv4_stack else 'ip6']) }}
 # Loadbalancer configuration
 loadbalancer_apiserver_localhost: "{{ kube_apiserver_endpoint is not defined and kube_apiserver_cluster_internal_endpoint is not defined }}"
 loadbalancer_apiserver_type: "nginx"

@@ -220,7 +220,7 @@ regular `cluster.yaml` command:
 ansible-playbook -i inventory/my_airgap_cluster/hosts.yaml -b cluster.yml
 ```
 
-If you use [Kubespray Container Image](#recommended-way:-kubespray-container-image), you can mount your inventory inside
+If you use [Kubespray Container Image](#recommended-way-kubespray-container-image), you can mount your inventory inside
 the container:
 
 ```bash

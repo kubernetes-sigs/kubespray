@@ -21,11 +21,47 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
 
-      - name: Check links
+      - name: Check internal links and anchors
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --verbose --no-progress --root-dir "${{ github.workspace }}" './**/*.md' './**/*.html'
+          args: --verbose --no-progress --hidden --offline --include-fragments --root-dir "${{ github.workspace }}" './**/*.md' './**/*.html'
+          fail: true
+
+      - name: Collect added lines from PR diff
+        if: github.event_name == 'pull_request'
+        id: pr-diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          outdir="${RUNNER_TEMP}/lychee-pr-added"
+          rm -rf "$outdir"
+          mkdir -p "$outdir"
+          git diff -U0 "${BASE_SHA}...HEAD" -- '*.md' | sed -n '/^+/ { /^+++/! s/^+//p }' > "${outdir}/added.md"
+          git diff -U0 "${BASE_SHA}...HEAD" -- '*.html' | sed -n '/^+/ { /^+++/! s/^+//p }' > "${outdir}/added.html"
+          if [ -s "${outdir}/added.md" ] || [ -s "${outdir}/added.html" ]; then
+            echo "has_added=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_added=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check newly added external links
+        if: github.event_name == 'pull_request' && steps.pr-diff.outputs.has_added == 'true'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --verbose --no-progress --config "${{ github.workspace }}/lychee.toml" --exclude '^file://' --root-dir "${{ github.workspace }}" "${{ runner.temp }}/lychee-pr-added"
+          fail: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check all links
+        if: github.event_name != 'pull_request'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --verbose --no-progress --hidden --root-dir "${{ github.workspace }}" './**/*.md' './**/*.html'
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -204,14 +204,6 @@
       until: kubeadm_init is succeeded or "field is immutable" in kubeadm_init.stderr
       failed_when: kubeadm_init.rc != 0 and "field is immutable" not in kubeadm_init.stderr
 
-- name: Set kubeadm certificate key
-  set_fact:
-    kubeadm_certificate_key: "{{ item | regex_search('--certificate-key ([^ ]+)', '\\1') | first }}"
-  with_items: "{{ hostvars[groups['kube_control_plane'][0]]['kubeadm_init'].stdout_lines | default([]) }}"
-  when:
-    - kubeadm_certificate_key is not defined
-    - (item | trim) is match('.*--certificate-key.*')
-
 - name: Create hardcoded kubeadm token for joining nodes with 24h expiration (if defined)
   shell: >-
     {{ bin_dir }}/kubeadm --kubeconfig {{ kube_config_dir }}/admin.conf token delete {{ kubeadm_token }} || :;
@@ -259,11 +251,8 @@
     - upgrade_cluster_setup
     - kubeadm_already_run.stat.exists
 
-# FIXME(mattymo): from docs: If you don't want to taint your control-plane node, set this field to an empty slice, i.e. `taints: {}` in the YAML file.
 - name: Kubeadm | Remove taint for control plane node with node role
-  command: "{{ kubectl }} taint node {{ inventory_hostname }} {{ item }}"
+  command: "{{ kubectl }} taint node {{ kube_override_hostname }} node-role.kubernetes.io/control-plane:NoSchedule-"
   delegate_to: "{{ first_kube_control_plane }}"
-  with_items:
-    - "node-role.kubernetes.io/control-plane:NoSchedule-"
   when: ('kube_node' in group_names)
   failed_when: false

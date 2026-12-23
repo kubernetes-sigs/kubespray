@@ -158,7 +158,8 @@ def _parse_prefix(source, prefix, sep='.'):
         except ValueError:
             continue
 
-        if curprefix != prefix or rest == '#':
+        # Skip the element count keys: '#' for lists, '%' for maps
+        if curprefix != prefix or rest in ('#', '%'):
             continue
 
         yield rest, value

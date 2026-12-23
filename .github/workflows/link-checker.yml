@@ -30,19 +30,72 @@ jobs:
           args: --verbose --no-progress --hidden --offline --include-fragments --root-dir "${{ github.workspace }}" './**/*.md' './**/*.html'
           fail: true
 
-      - name: Collect added lines from PR diff
+      - name: Collect newly added external links from PR diff
         if: github.event_name == 'pull_request'
         id: pr-diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          tmpdir="${RUNNER_TEMP}/lychee-pr-diff"
           outdir="${RUNNER_TEMP}/lychee-pr-added"
-          rm -rf "$outdir"
-          mkdir -p "$outdir"
-          git diff -U0 "${BASE_SHA}...HEAD" -- '*.md' | sed -n '/^+/ { /^+++/! s/^+//p }' > "${outdir}/added.md"
-          git diff -U0 "${BASE_SHA}...HEAD" -- '*.html' | sed -n '/^+/ { /^+++/! s/^+//p }' > "${outdir}/added.html"
-          if [ -s "${outdir}/added.md" ] || [ -s "${outdir}/added.html" ]; then
+          rm -rf "$tmpdir" "$outdir"
+          mkdir -p "$tmpdir/base" "$outdir"
+
+          base_files=()
+          head_files=()
+          merge_base="$(git merge-base "${BASE_SHA}" HEAD)"
+          while IFS= read -r -d '' status; do
+            case "$status" in
+              R*|C*)
+                IFS= read -r -d '' old_path
+                IFS= read -r -d '' new_path
+                mkdir -p "$tmpdir/base/$(dirname -- "$old_path")"
+                git show "${merge_base}:${old_path}" > "$tmpdir/base/${old_path}"
+                base_files+=("$tmpdir/base/${old_path}")
+                head_files+=("$new_path")
+                ;;
+              A)
+                IFS= read -r -d '' new_path
+                head_files+=("$new_path")
+                ;;
+              M)
+                IFS= read -r -d '' path
+                mkdir -p "$tmpdir/base/$(dirname -- "$path")"
+                git show "${merge_base}:${path}" > "$tmpdir/base/${path}"
+                base_files+=("$tmpdir/base/${path}")
+                head_files+=("$path")
+                ;;
+            esac
+          done < <(git diff --name-status -z --diff-filter=ACMR "${merge_base}" HEAD -- '*.md' '*.html')
+
+          : > "$tmpdir/base_urls.txt"
+          : > "$tmpdir/head_urls.txt"
+
+          if [ "${#base_files[@]}" -gt 0 ]; then
+            lychee --dump --no-progress --hidden \
+              --config "${{ github.workspace }}/lychee.toml" \
+              --scheme http --scheme https \
+              --root-dir "$tmpdir/base" \
+              -- "${base_files[@]}" | sort -u > "$tmpdir/base_urls.txt"
+          fi
+
+          if [ "${#head_files[@]}" -gt 0 ]; then
+            lychee --dump --no-progress --hidden \
+              --config "${{ github.workspace }}/lychee.toml" \
+              --scheme http --scheme https \
+              --root-dir "${{ github.workspace }}" \
+              -- "${head_files[@]}" | sort -u > "$tmpdir/head_urls.txt"
+          fi
+
+          comm -13 "$tmpdir/base_urls.txt" "$tmpdir/head_urls.txt" > "$tmpdir/added_urls.txt"
+
+          if [ -s "$tmpdir/added_urls.txt" ]; then
+            {
+              echo "<!doctype html><html><body>"
+              sed 's/&/\&amp;/g; s/"/\&quot;/g; s/</\&lt;/g; s/>/\&gt;/g; s/^/<a href="/; s/$/"><\/a>/' "$tmpdir/added_urls.txt"
+              echo "</body></html>"
+            } > "${outdir}/added.html"
             echo "has_added=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_added=false" >> "$GITHUB_OUTPUT"
@@ -54,6 +107,7 @@ jobs:
         with:
           args: --verbose --no-progress --config "${{ github.workspace }}/lychee.toml" --exclude '^file://' --root-dir "${{ github.workspace }}" "${{ runner.temp }}/lychee-pr-added"
           fail: true
+          failIfEmpty: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

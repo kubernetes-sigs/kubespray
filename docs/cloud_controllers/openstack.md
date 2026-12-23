@@ -4,12 +4,10 @@
 
 Kubespray has been tested on a number of OpenStack Public Clouds including (in alphabetical order):
 
-- Auro
 - [Betacloud](https://www.betacloud.io/)
 - [CityCloud](https://www.citycloud.com/)
 - [DreamHost](https://www.dreamhost.com/cloud/computing/)
 - [ELASTX](https://elastx.se/)
-- EnterCloudSuite
 - [FugaCloud](https://fuga.cloud/)
 - [Infomaniak](https://infomaniak.com)
 - [Open Telekom Cloud](https://cloud.telekom.de/) : requires to set the variable `wait_for_floatingip = "true"` in your cluster.tfvars

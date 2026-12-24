@@ -213,16 +213,18 @@ class KubeManager(object):
 
     def delete(self):
 
-        if not self.force and not self.exists():
-            return []
-
         cmd = ['delete']
 
         if self.filename:
+            # A single missing object makes kubectl get fail for the entire manifest.
+            cmd.append('--ignore-not-found')
             cmd.append('--filename=' + ','.join(self.filename))
             if self.recursive:
                 cmd.append('--recursive={}'.format(self.recursive))
         else:
+            if not self.force and not self.exists():
+                return []
+
             if not self.resource:
                 self.module.fail_json(msg='resource required to delete without filename')
 

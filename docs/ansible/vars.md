@@ -385,4 +385,5 @@ You should use the [`kubeadm_patches` variable](../../roles/kubernetes/kubeadm_c
 
 ## App variables
 
-* *helm_version* - Only supports v3.x. Existing v2 installs (with Tiller) will not be modified and need to be removed manually.
+* *helm_version* - Supports v4.x (default) and v3.x. Existing v2 installs (with Tiller) will not be modified and need to be removed manually.
+  With v4.x, Kubespray waits until all replicas of a chart are available, and rolls the release back if they are not.

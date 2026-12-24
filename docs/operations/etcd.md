@@ -79,3 +79,21 @@ The class can be `realtime`, `best-effort`, or `idle`. For `realtime` and
 `best-effort`, the priority ranges from 0 (highest) to 7 (lowest). Each
 option defaults to unset and leaves its systemd default in place. These
 options apply when `etcd_deployment_type` is `host`.
+
+## Extra systemd settings for host etcd
+
+Use `etcd_host_service_extra_vars` to add settings to the `[Service]` section of
+the systemd unit of host etcd and, if enabled, its events cluster:
+
+```yaml
+etcd_host_service_extra_vars:
+  TimeoutStartSec: 15min
+  OOMScoreAdjust: -999
+```
+
+A longer `TimeoutStartSec` helps a member with a large database, which can need
+more than systemd's default of 90 seconds to load it.
+
+The settings come first in the section, so they cannot replace the ones kubespray
+sets itself, such as `Type` or `Restart`. Changing them restarts etcd. They apply
+when `etcd_deployment_type` is `host`.

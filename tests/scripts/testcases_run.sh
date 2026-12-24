@@ -23,6 +23,7 @@ fi
 
 export ANSIBLE_BECOME=true
 export ANSIBLE_BECOME_USER=root
+export ANSIBLE_INVENTORY_UNPARSED_FAILED=true
 
 run_playbook () {
 if [[ "${TESTCASE}" =~ "collection" ]]; then

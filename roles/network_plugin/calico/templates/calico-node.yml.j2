@@ -124,11 +124,6 @@ spec:
             # Name of the CNI config file to create.
             - name: CNI_CONF_NAME
               value: "10-calico.conflist"
-{% if calico_mtu is defined %}
-            # CNI MTU Config variable
-            - name: CNI_MTU
-              value: "{{ calico_veth_mtu | default(calico_mtu) }}"
-{% endif %}
             # Prevents the container from sleeping forever.
             - name: SLEEP
               value: "false"
@@ -201,6 +196,8 @@ spec:
                 # Allow KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT to be overridden for eBPF mode.
                 name: kubernetes-services-endpoint
                 optional: true
+            - configMapRef:
+                name: calico-node-env
           env:
             # The location of the Calico etcd cluster.
 {% if calico_datastore == "etcd" %}
@@ -238,16 +235,6 @@ spec:
                 configMapKeyRef:
                   name: calico-config
                   key: typha_service_name
-{% if typha_secure %}
-            - name: FELIX_TYPHACN
-              value: typha-server
-            - name: FELIX_TYPHACAFILE
-              value: /etc/typha-ca/ca.crt
-            - name: FELIX_TYPHACERTFILE
-              value: /etc/typha-client/typha-client.crt
-            - name: FELIX_TYPHAKEYFILE
-              value: /etc/typha-client/typha-client.key
-{% endif %}
 {% endif %}
             # Wait for the datastore.
             - name: WAIT_FOR_DATASTORE
@@ -268,17 +255,21 @@ spec:
             # Cluster type to identify the deployment type
             - name: CLUSTER_TYPE
               value: "k8s,bgp"
+{% if calico_datastore == "etcd" %}
             # Set noderef for node controller.
             - name: CALICO_K8S_NODE_REF
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+{% endif %}
             # Disable file logging so `kubectl logs` works.
             - name: CALICO_DISABLE_FILE_LOGGING
               value: "true"
-            # Set Felix endpoint to host default action to ACCEPT.
+{% if calico_endpoint_to_host_action | upper != "RETURN" %}
+            # A per-node FelixConfiguration must not override this value
             - name: FELIX_DEFAULTENDPOINTTOHOSTACTION
-              value: "{{ calico_endpoint_to_host_action | default('RETURN') }}"
+              value: "{{ calico_endpoint_to_host_action }}"
+{% endif %}
             - name: FELIX_HEALTHHOST
               value: "{{ calico_healthhost }}"
 {% if kube_proxy_mode == 'ipvs' and kube_apiserver_node_port_range is defined %}
@@ -287,8 +278,10 @@ spec:
 {% endif %}
             - name: FELIX_IPTABLESBACKEND
               value: "{{ calico_iptables_backend }}"
+{% if calico_version is version('3.33.0', '<') %}
             - name: FELIX_IPTABLESLOCKTIMEOUTSECS
               value: "{{ calico_iptables_lock_timeout_secs }}"
+{% endif %}
             # The default IPv4 pool to create on startup if none exists. Pod IPs will be
             # chosen from this range. Changing this value after installation will have
             # no effect. This should fall within `--cluster-cidr`.
@@ -308,9 +301,6 @@ spec:
             # Set Felix logging to "info"
             - name: FELIX_LOGSEVERITYSCREEN
               value: "{{ calico_loglevel }}"
-            # Set Calico startup logging to "error"
-            - name: CALICO_STARTUP_LOGLEVEL
-              value: "{{ calico_node_startup_loglevel }}"
             # Enable or disable usage report
             - name: FELIX_USAGEREPORTINGENABLED
               value: "{{ calico_usage_reporting }}"
@@ -340,17 +330,8 @@ spec:
               value: "{{ calico_felix_prometheusgometricsenabled }}"
             - name: FELIX_PROMETHEUSPROCESSMETRICSENABLED
               value: "{{ calico_felix_prometheusprocessmetricsenabled }}"
-{% if calico_ip_auto_method is defined %}
             - name: IP_AUTODETECTION_METHOD
               value: "{{ calico_ip_auto_method }}"
-{% else %}
-            - name: NODEIP
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.hostIP
-            - name: IP_AUTODETECTION_METHOD
-              value: "can-reach=$(NODEIP)"
-{% endif %}
 {% if ipv4_stack %}
             - name: IP
               value: "autodetect"
@@ -382,14 +363,6 @@ spec:
                   fieldPath: spec.nodeName
             - name: FELIX_HEALTHENABLED
               value: "true"
-            - name: FELIX_IGNORELOOSERPF
-              value: "{{ calico_node_ignorelooserpf }}"
-            - name: CALICO_MANAGE_CNI
-              value: "true"
-{% if calico_ipam_host_local %}
-            - name: USE_POD_CIDR
-              value: "true"
-{% endif %}
 {% if calico_node_extra_envs is defined %}
 {% for key in calico_node_extra_envs %}
             - name: {{ key }}

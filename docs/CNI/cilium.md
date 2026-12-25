@@ -66,7 +66,12 @@ cilium_loadbalancer_ip_pools:
       - start: "20.0.20.100"
         stop: "20.0.20.200"
       - start: "1.2.3.4"
+    serviceSelector:
+      matchLabels:
+        network: external
 ```
+
+The optional `serviceSelector` field is passed to the `CiliumLoadBalancerIPPool` resource and supports both `matchLabels` and `matchExpressions`.
 
 For further information, check [LB IPAM documentation](https://docs.cilium.io/en/stable/network/lb-ipam/)
 

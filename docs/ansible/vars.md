@@ -286,6 +286,8 @@ kubelet_cpu_manager_policy_options:
 
     By default the `kubelet_secure_addresses` is set with the `10.0.0.110` the ansible control host uses `eth0` to  connect to the machine. In case you want to use `eth1` as the outgoing interface on which `kube-apiserver` connects to the `kubelet`s, you should override the variable in this way: `kubelet_secure_addresses: "192.168.1.110"`.
 
+  * *kube_node_cidrs* - List of CIDRs covering the addresses of all the cluster nodes. When set, it replaces the per-node IPs in the default `kubelet_secure_addresses`, so running a playbook with `--limit` doesn't need cached facts of the excluded worker nodes. Example: `kube_node_cidrs: ["192.168.10.0/24"]`.
+
 * *kubelet_systemd_wants_dependencies* - List of kubelet service dependencies, other than container runtime.
 
   If you use nfs dynamically mounted volumes, sometimes rpc-statd does not start within the kubelet. You can fix it with this parameter : `kubelet_systemd_wants_dependencies: ["rpc-statd.service"]` This will add `Wants=rpc-statd.service` in `[Unit]` section of /etc/systemd/system/kubelet.service

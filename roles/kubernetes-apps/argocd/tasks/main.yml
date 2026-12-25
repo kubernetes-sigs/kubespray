@@ -1,5 +1,6 @@
 ---
 - name: Kubernetes Apps | Install ArgoCD
+  become: true
   vars:
     ns_object:
       apiVersion: v1
@@ -8,15 +9,21 @@
         name: "{{ argocd_namespace }}"
         labels:
           app: argocd
+    objects:
+      - "{{ ns_object | to_yaml }}"
+      - "{{ '' if download_delegate == inventory_hostname else
+            lookup('file', install_source_localhost + '/' + downloads_file.argocd_install.dest) }}"
   command:
     cmd: >
       {{ kubectl }} apply -n {{ argocd_namespace }}
-      --server-side=true --force-conflicts --field-manager=kubespray
-      -f - -f {{ downloads_file.argocd_install.dest }}
-    stdin: "{{ ns_object | to_json }}"
+      --server-side=true --force-conflicts --field-manager=kubespray -f -
+      {{ ('-f ' + local_release_dir + '/' + downloads_file.argocd_install.dest) if download_delegate == inventory_hostname else '' }}
+    stdin: "{{ objects | select | join('\n---\n') }}"
+
 
 # https://github.com/argoproj/argo-cd/blob/master/docs/faq.md#i-forgot-the-admin-password-how-do-i-reset-it
 - name: Kubernetes Apps | Set ArgoCD custom admin password
+  become: true
   vars:
     password_patch:
       stringData:

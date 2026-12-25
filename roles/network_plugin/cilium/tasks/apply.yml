@@ -10,11 +10,27 @@
   set_fact:
     cilium_action: "{{ 'install' if ('release: not found' in cilium_release_info.stderr | default('') or 'release: not found' in cilium_release_info.stdout | default('')) else 'upgrade' }}"
 
+
+- name: Cilum | Create chart directory
+  file:
+    dest: "{{ local_release_dir }}/{{ (downloads_file.cilium_chart.dest | splitext)[0] }}"
+    state: directory
+    mode: "0755"
+
+- name: Cilium | Copy chart on control plane
+  unarchive:
+    mode: "u=rwX,g=rX,o=rX"
+    src: "{{ install_source_dir }}/{{ downloads_file.cilium_chart.dest }}"
+    dest: "{{ local_release_dir }}/{{ (downloads_file.cilium_chart.dest | splitext)[0] }}"
+    remote_src: "{{ download_delegate == inventory_hostname }}"
+  when: inventory_hostname == groups['kube_control_plane'][0]
+
 - name: Cilium | Install
   environment: "{{ proxy_env }}"
   command: >-
     {{ bin_dir }}/cilium {{ cilium_action }}
-    {{ ('--chart-directory ' ~ (downloads_file.cilium_chart.dest | dirname) ~ '/cilium') if cilium_install_local_chart | bool else '' }}
+    {{ ('--chart-directory ' + local_release_dir + '/' + (downloads_file.cilium_chart.dest | splitext)[0] + '/cilium')
+      if cilium_install_local_chart else '' }}
     --version {{ cilium_version }}
     -f {{ kube_config_dir }}/cilium-values.yaml
     -f {{ kube_config_dir }}/cilium-extra-values.yaml

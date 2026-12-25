@@ -99,26 +99,6 @@
     - ('kube_control_plane' not in group_names)
   notify: Kubeadm | restart kubelet
 
-- name: Update server field in kube-proxy kubeconfig
-  shell: >-
-    set -o pipefail &&
-    if ! {{ kubectl }} get configmap kube-proxy -n kube-system -o yaml | grep -Fq "server: {{ _kube_apiserver_cluster_internal_endpoint }}"; then
-      {{ kubectl }} get configmap kube-proxy -n kube-system -oyaml |
-      sed 's#server:.*#server: {{ _kube_apiserver_cluster_internal_endpoint }}#g' |
-      {{ kubectl }} replace -f -
-    fi
-  args:
-    executable: /bin/bash
-  register: kube_proxy_server_update
-  changed_when: "'replaced' in kube_proxy_server_update.stdout"
-  run_once: true
-  delegate_to: "{{ groups['kube_control_plane'] | first }}"
-  delegate_facts: false
-  when:
-    - kube_proxy_deployed
-  tags:
-    - kube-proxy
-
 - name: Set ca.crt file permission
   file:
     path: "{{ kube_cert_dir }}/ca.crt"
@@ -126,15 +106,18 @@
     group: root
     mode: "0644"
 
-- name: Restart all kube-proxy pods to ensure that they load the new configmap
-  command: "{{ kubectl }} delete pod -n kube-system -l k8s-app=kube-proxy --force --grace-period=0"
-  run_once: true
-  delegate_to: "{{ groups['kube_control_plane'] | first }}"
-  delegate_facts: false
-  when:
-    - kube_proxy_deployed
-    - kube_proxy_server_update is changed
+# Dynamic include on purpose, so the run_once tasks never reach a host_pinned
+# play. See kubeadm_patch_kube_proxy.
+- name: Point kube-proxy at the right API server endpoint
+  include_tasks:
+    file: kube_proxy_kubeconfig.yml
+    apply:
+      tags:
+        - kubeadm
+        - kube-proxy
+  when: kubeadm_patch_kube_proxy
   tags:
+    - kubeadm
     - kube-proxy
 
 - name: Extract etcd certs from control plane if using etcd kubeadm mode

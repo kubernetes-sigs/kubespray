@@ -1,0 +1,121 @@
+name: Link Checker
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - '**/*.md'
+      - '**/*.html'
+      - 'lychee.toml'
+      - '.github/workflows/link-checker.yml'
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  link-checker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check internal links and anchors
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --verbose --no-progress --hidden --offline --include-fragments --root-dir "${{ github.workspace }}" './**/*.md' './**/*.html'
+          fail: true
+
+      - name: Collect newly added external links from PR diff
+        if: github.event_name == 'pull_request'
+        id: pr-diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          tmpdir="${RUNNER_TEMP}/lychee-pr-diff"
+          outdir="${RUNNER_TEMP}/lychee-pr-added"
+          rm -rf "$tmpdir" "$outdir"
+          mkdir -p "$tmpdir/base" "$outdir"
+
+          base_files=()
+          head_files=()
+          merge_base="$(git merge-base "${BASE_SHA}" HEAD)"
+          while IFS= read -r -d '' status; do
+            case "$status" in
+              R*|C*)
+                IFS= read -r -d '' old_path
+                IFS= read -r -d '' new_path
+                mkdir -p "$tmpdir/base/$(dirname -- "$old_path")"
+                git show "${merge_base}:${old_path}" > "$tmpdir/base/${old_path}"
+                base_files+=("$tmpdir/base/${old_path}")
+                head_files+=("$new_path")
+                ;;
+              A)
+                IFS= read -r -d '' new_path
+                head_files+=("$new_path")
+                ;;
+              M)
+                IFS= read -r -d '' path
+                mkdir -p "$tmpdir/base/$(dirname -- "$path")"
+                git show "${merge_base}:${path}" > "$tmpdir/base/${path}"
+                base_files+=("$tmpdir/base/${path}")
+                head_files+=("$path")
+                ;;
+            esac
+          done < <(git diff --name-status -z --diff-filter=ACMR "${merge_base}" HEAD -- '*.md' '*.html')
+
+          : > "$tmpdir/base_urls.txt"
+          : > "$tmpdir/head_urls.txt"
+
+          if [ "${#base_files[@]}" -gt 0 ]; then
+            lychee --dump --no-progress --hidden \
+              --config "${{ github.workspace }}/lychee.toml" \
+              --scheme http --scheme https \
+              --root-dir "$tmpdir/base" \
+              -- "${base_files[@]}" | sort -u > "$tmpdir/base_urls.txt"
+          fi
+
+          if [ "${#head_files[@]}" -gt 0 ]; then
+            lychee --dump --no-progress --hidden \
+              --config "${{ github.workspace }}/lychee.toml" \
+              --scheme http --scheme https \
+              --root-dir "${{ github.workspace }}" \
+              -- "${head_files[@]}" | sort -u > "$tmpdir/head_urls.txt"
+          fi
+
+          comm -13 "$tmpdir/base_urls.txt" "$tmpdir/head_urls.txt" > "$tmpdir/added_urls.txt"
+
+          if [ -s "$tmpdir/added_urls.txt" ]; then
+            {
+              echo "<!doctype html><html><body>"
+              sed 's/&/\&amp;/g; s/"/\&quot;/g; s/</\&lt;/g; s/>/\&gt;/g; s/^/<a href="/; s/$/"><\/a>/' "$tmpdir/added_urls.txt"
+              echo "</body></html>"
+            } > "${outdir}/added.html"
+            echo "has_added=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_added=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check newly added external links
+        if: github.event_name == 'pull_request' && steps.pr-diff.outputs.has_added == 'true'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --verbose --no-progress --config "${{ github.workspace }}/lychee.toml" --exclude '^file://' --root-dir "${{ github.workspace }}" "${{ runner.temp }}/lychee-pr-added"
+          fail: true
+          failIfEmpty: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check all links
+        if: github.event_name != 'pull_request'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --verbose --no-progress --hidden --root-dir "${{ github.workspace }}" './**/*.md' './**/*.html'
+          fail: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

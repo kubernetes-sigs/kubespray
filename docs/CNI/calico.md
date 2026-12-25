@@ -32,13 +32,17 @@ and
 calicoctl.sh get hostEndpoint -o wide
 ```
 
+## Tigera operator
+
+Kubespray does not support clusters where the Tigera operator manages Calico. Do not move a cluster to the operator by hand, because the next Kubespray run installs the manifests again.
+
 ## Configuration
 
 ### Optional : Define datastore type
 
 The default datastore, Kubernetes API datastore is recommended for on-premises deployments, and supports only Kubernetes workloads; etcd is the best datastore for hybrid deployments.
 
-Allowed values are `kdd` (default) and `etcd`. The `etcd` datastore is deprecated and will be removed in a future release.
+Allowed values are `kdd` (default) and `etcd`. The `etcd` datastore is deprecated and will be removed in Kubespray 2.34.
 
 Note: using kdd and more than 50 nodes, consider using the `typha` daemon to provide scaling.
 
@@ -50,7 +54,7 @@ calico_datastore: kdd
 
 ### Migrate from the etcd datastore
 
-On upgrade, Kubespray keeps the etcd datastore of an existing cluster. To move Calico to the Kubernetes datastore, remove `calico_datastore: etcd` from the inventory if it is there, and run:
+On upgrade, Kubespray keeps the etcd datastore of an existing cluster. Move Calico to the Kubernetes datastore with Kubespray 2.33, before you upgrade to 2.34. To do this, remove `calico_datastore: etcd` from the inventory if it is there, and run:
 
 ```ShellSession
 ansible-playbook -i inventory/mycluster/inventory.ini -b contrib/migration/calico-datastore.yml
@@ -313,14 +317,6 @@ calico_veth_mtu: 1440
 ## Cloud providers configuration
 
 Please refer to the official documentation, for example [GCE configuration](http://docs.projectcalico.org/v1.5/getting-started/docker/installation/gce) requires a security rule for calico ip-ip tunnels. Note, calico is always configured with ``calico_ipip_mode: Always`` if the cloud provider was defined.
-
-### Optional : Ignore kernel's RPF check setting
-
-By default the felix agent(calico-node) will abort if the Kernel RPF setting is not 'strict'. If you want Calico to ignore the Kernel setting:
-
-```yml
-calico_node_ignorelooserpf: true
-```
 
 Note that in OpenStack you must allow `ipip` traffic in your security groups,
 otherwise you will experience timeouts.

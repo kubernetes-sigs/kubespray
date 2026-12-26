@@ -1,0 +1,94 @@
+---
+- name: Check nodelocaldns ClusterIP interception and CoreDNS fallback
+  vars:
+    dns_check_image: registry.k8s.io/e2e-test-images/busybox:1.36.1-1
+    dns_check_name: kubernetes.default.svc.{{ dns_domain }}
+    dns_check_pod: nodelocaldns-fallback-check
+    # Requests received by the node-cache of the probe's node on its kube-dns ClusterIP listener only,
+    # so lookups reaching node-cache through the link-local address are not counted
+    dns_check_counter: >-
+      set -o pipefail;
+      curl -s "http://$({{ bin_dir }}/kubectl get pod {{ dns_check_pod }} -o jsonpath='{.status.hostIP}'):{{ nodelocaldns_prometheus_port | default(9253) }}/metrics"
+      | awk -v s='server="dns://{{ skydns_server | ansible.utils.ipwrap }}:53"'
+      '/^coredns_dns_requests_total/ && index($0, s) {sum += $NF} END {printf "%d", sum}'
+  block:
+    - name: Check kube-dns-upstream service has the expected ClusterIP
+      command: "{{ bin_dir }}/kubectl -n kube-system get svc kube-dns-upstream -o jsonpath='{.spec.clusterIP}'"
+      register: upstream_svc_ip
+      changed_when: false
+      failed_when: upstream_svc_ip.stdout != skydns_server_upstream
+
+    - name: Start the DNS probe pod
+      command: >-
+        {{ bin_dir }}/kubectl run {{ dns_check_pod }} --restart=Never
+        --image={{ dns_check_image }} --command -- sleep 3600
+      changed_when: true
+
+    - name: Wait for the DNS probe pod to be ready
+      command: "{{ bin_dir }}/kubectl wait --for=condition=Ready pod/{{ dns_check_pod }} --timeout=180s"
+      changed_when: false
+
+    - name: Collect the node-cache request counter before the lookup
+      shell: "{{ dns_check_counter }}"
+      args:
+        executable: /bin/bash
+      register: nodelocaldns_requests_before
+      changed_when: false
+
+    - name: Check DNS resolution through the kube-dns ClusterIP
+      command: "{{ bin_dir }}/kubectl exec {{ dns_check_pod }} -- nslookup {{ dns_check_name }} {{ skydns_server }}"
+      changed_when: false
+      register: dns_pre_check
+      retries: 3
+      delay: 5
+      until: dns_pre_check is succeeded
+
+    - name: Collect the node-cache request counter after the lookup
+      shell: "{{ dns_check_counter }}"
+      args:
+        executable: /bin/bash
+      register: nodelocaldns_requests_after
+      changed_when: false
+
+    - name: Check the lookup was served by node-cache (ClusterIP interception works)
+      assert:
+        that: nodelocaldns_requests_after.stdout | int > nodelocaldns_requests_before.stdout | int
+        fail_msg: >-
+          node-cache request counter for the kube-dns ClusterIP listener did not increase
+          ({{ nodelocaldns_requests_before.stdout }} -> {{ nodelocaldns_requests_after.stdout }}),
+          the kube-dns ClusterIP is not being intercepted
+
+    - name: Delete the nodelocaldns daemonset to trigger graceful teardown
+      command: "{{ bin_dir }}/kubectl -n kube-system delete daemonset nodelocaldns --wait=true"
+      changed_when: true
+
+    - name: Wait for nodelocaldns pods to be gone
+      command: "{{ bin_dir }}/kubectl -n kube-system get pods -l k8s-app=node-local-dns -o name"
+      register: nodelocaldns_pods
+      until: nodelocaldns_pods.stdout | length == 0
+      retries: 24
+      delay: 5
+      changed_when: false
+
+    # No explicit server here: the lookup must succeed with the resolver configuration
+    # the pod got from kubelet, which only works if clusterDNS is the kube-dns ClusterIP
+    - name: Check DNS resolution of the running pod falls back to CoreDNS
+      command: "{{ bin_dir }}/kubectl exec {{ dns_check_pod }} -- nslookup {{ dns_check_name }}"
+      changed_when: false
+      register: dns_fallback_check
+      retries: 3
+      delay: 5
+      until: dns_fallback_check is succeeded
+  rescue:
+    - name: List pods cluster-wide
+      command: "{{ bin_dir }}/kubectl get pods --all-namespaces -owide"
+      changed_when: false
+
+    - import_role:  # noqa name[missing]
+        name: cluster-dump
+
+    - fail: # noqa name[missing]
+  always:
+    - name: Remove the DNS probe pod
+      command: "{{ bin_dir }}/kubectl delete pod {{ dns_check_pod }} --ignore-not-found --wait=false"
+      changed_when: false

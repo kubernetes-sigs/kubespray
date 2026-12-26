@@ -1,7 +1,11 @@
+{% set nodelocaldns_bind_addresses = (nodelocaldns_ip ~ ' ' ~ skydns_server) if nodelocaldns_bind_cluster_ip | bool else nodelocaldns_ip %}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nodelocaldns
+{# The interception mode uses its own ConfigMap name so that pods of the other
+   mode never hot-reload (via the coredns reload plugin) a configuration that
+   is inconsistent with the NOTRACK rules their process set up at startup #}
+  name: nodelocaldns{{ '-intercept' if nodelocaldns_bind_cluster_ip | bool else '' }}
   namespace: kube-system
   labels:
     addonmanager.kubernetes.io/mode: EnsureExists
@@ -20,7 +24,7 @@ data:
 {% endfor %}
 {% endif %}
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ block['nameservers'] | join(' ') }}
         prometheus {% if nodelocaldns_bind_metrics_host_ip %}{$MY_HOST_IP}{% endif %}:{{ nodelocaldns_prometheus_port }}
         log
@@ -40,7 +44,7 @@ data:
         }
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ forwardTarget }} {
             force_tcp
         }
@@ -57,7 +61,7 @@ data:
         cache 30
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ forwardTarget }} {
             force_tcp
         }
@@ -68,7 +72,7 @@ data:
         cache 30
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ forwardTarget }} {
             force_tcp
         }
@@ -82,7 +86,7 @@ data:
         cache 30
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ upstreamForwardTarget }}{% if dns_upstream_forward_extra_opts is defined %} {
 {% for optname, optvalue in dns_upstream_forward_extra_opts.items() %}
           {{ (optname ~ ' ' ~ optvalue) | trim }}
@@ -107,7 +111,7 @@ data:
         cache {{ block['cache'] | default(30) }}
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ block['nameservers'] | join(' ') }}
         prometheus {% if nodelocaldns_bind_metrics_host_ip %}{$MY_HOST_IP}{% endif %}:{{ nodelocaldns_secondary_prometheus_port }}
         log
@@ -127,7 +131,7 @@ data:
         }
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ forwardTarget }} {
             force_tcp
         }
@@ -144,7 +148,7 @@ data:
         cache 30
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ forwardTarget }} {
             force_tcp
         }
@@ -155,7 +159,7 @@ data:
         cache 30
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ forwardTarget }} {
             force_tcp
         }
@@ -169,7 +173,7 @@ data:
         cache 30
         reload
         loop
-        bind {{ nodelocaldns_ip }}
+        bind {{ nodelocaldns_bind_addresses }}
         forward . {{ upstreamForwardTarget }}{% if dns_upstream_forward_extra_opts is defined %} {
 {% for optname, optvalue in dns_upstream_forward_extra_opts.items() %}
           {{ (optname ~ ' ' ~ optvalue) | trim }}

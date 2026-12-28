@@ -31,7 +31,7 @@ if [[ "${TESTCASE}" =~ "collection" ]]; then
     # Handle upgrade case properly
     rm -f kubernetes_sigs-kubespray-*.tar.gz
     ansible-galaxy collection build
-    ansible-galaxy collection install kubernetes_sigs-kubespray-*.tar.gz
+    ansible-galaxy collection install --offline kubernetes_sigs-kubespray-*.tar.gz
 else
     playbook=$1.yml
 fi

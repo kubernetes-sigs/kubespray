@@ -61,6 +61,5 @@ USER kubespray
 RUN python3 -m venv /home/kubespray/venv \
     && pip install --no-compile --no-cache-dir -r tests/requirements.txt \
     && vagrant plugin install vagrant-libvirt \
-    # Install Kubernetes collections
-    && pip install --no-compile --no-cache-dir kubernetes==35.0.0 \
-    && ansible-galaxy collection install kubernetes.core:==6.4.0
+    # Ansible already ships kubernetes.core; install its Python client.
+    && pip install --no-compile --no-cache-dir kubernetes==35.0.0

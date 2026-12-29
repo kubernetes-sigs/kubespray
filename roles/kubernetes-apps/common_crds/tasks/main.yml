@@ -1,0 +1,20 @@
+---
+- name: Install common CRDs
+  command:
+    cmd: >
+      {{ kubectl }} apply
+      --server-side=true --force-conflicts --field-manager=kubespray -f
+      {{ (local_release_dir + '/' + item.manifests) if download_delegate == inventory_hostname else '-' }}
+    stdin: "{{ omit if download_delegate == inventory_hostname else
+               lookup('file', install_source_dir + '/' + item.manifests) }}"
+  vars:
+    _common_crds:
+      - manifests: "{{ downloads_file.gateway_api_crds.dest }}"
+        enabled: "{{ gateway_api_enabled }}"
+      - manifests: "{{ downloads_file.prometheus_operator_crds.dest }}"
+        enabled: "{{ prometheus_operator_crds_enabled }}"
+  loop: "{{ _common_crds | selectattr('enabled') }}"
+  when: inventory_hostname == groups['kube_control_plane'][0]
+  tags:
+    - prometheus_operator_crds
+    - gateway_api

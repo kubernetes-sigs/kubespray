@@ -5,11 +5,11 @@
     excluded_hosts: "{{ groups['k8s_cluster'] | difference(query('inventory_hostnames', ansible_limit)) }}"
     # Facts of excluded worker nodes are only read for the kubelet hardening addresses and for no_proxy
     worker_facts_needed: >-
-      {{ (kubelet_systemd_hardening | default(false) and kube_node_cidrs | default([]) | length == 0)
+      {{ (kubelet_systemd_hardening and kube_node_cidrs | length == 0)
          or ((http_proxy is defined or https_proxy is defined) and no_proxy is not defined
-             and not no_proxy_exclude_workers | default(false)) }}
+             and not no_proxy_exclude_workers) }}
     hosts_needing_facts: >-
-      {{ excluded_hosts if worker_facts_needed | bool
+      {{ excluded_hosts if worker_facts_needed
          else excluded_hosts | intersect(groups['kube_control_plane'] | union(groups['etcd']) | union(groups['calico_rr'] | default([]))) }}
   assert:
     that: uncached_hosts | intersect(hosts_needing_facts) == []

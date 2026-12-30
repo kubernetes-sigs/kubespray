@@ -199,7 +199,9 @@ Vagrant.configure("2") do |config|
 
       node.vm.provider :libvirt do |lv|
         lv.nested = $libvirt_nested
-        lv.management_network_mtu = $libvirt_management_network_mtu if $libvirt_management_network_mtu
+        if ENV['VAGRANT_LIBVIRT_MANAGEMENT_MTU']
+          lv.management_network_mtu = Integer(ENV['VAGRANT_LIBVIRT_MANAGEMENT_MTU'])
+        end
         lv.cpu_mode = "host-model"
         lv.memory = $vm_memory
         lv.cpus = $vm_cpus

@@ -299,6 +299,18 @@ See [dns_etchosts](#dns_etchosts-coredns) above.
 
 Extra configuration to be added to CoreDNS configuration
 
+### NodeLocal DNS default zone cache plugin
+
+Use `nodelocaldns_default_zone_cache_block` to configure the cache plugin of the default zone (`.:53`) of NodeLocal DNS.
+See the [plugin's documentation](https://coredns.io/plugins/cache/) for the options.
+
+```yaml
+nodelocaldns_default_zone_cache_block: |
+  cache 30 {
+    serve_stale 1h
+  }
+```
+
 ### Nodelocal DNS HA
 
 Under some circumstances the single POD nodelocaldns implementation may not be able to be replaced soon enough and a cluster upgrade or a nodelocaldns upgrade can cause DNS requests to time out for short intervals. If for any reason your applications cannot tolerate this behavior you can enable a redundant nodelocal DNS pod on each node:

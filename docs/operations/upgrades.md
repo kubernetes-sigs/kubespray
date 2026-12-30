@@ -333,6 +333,39 @@ caprica   Ready    master,node   7h40m   v1.14.1
 
 ```
 
+## Upgrading to v2.33
+
+Structured AuthenticationConfiguration and AuthorizationConfiguration files moved to
+`{{ kube_config_dir }}/authentication/` and `{{ kube_config_dir }}/authorization/`.
+kube-apiserver mounts these directories, so it reloads changes to the files without a restart.
+
+Existing clusters keep the old file mounts until the control plane is upgraded. Until then,
+the files in the old location are still written on control plane nodes whose kube-apiserver
+manifest references them. Control plane nodes joined in the meantime use the old mounts as well,
+because kubeadm renders them from the ClusterConfiguration stored in the `kubeadm-config` ConfigMap.
+
+To switch to the new mounts, refresh the facts cache for all nodes, then run `upgrade-cluster.yml`
+on the control plane with the current `kube_version`. It uploads the new ClusterConfiguration, then
+drains one control plane node at a time and regenerates its kube-apiserver manifest. Worker nodes
+do not need this migration, and the limit avoids draining them:
+
+```ShellSession
+ansible-playbook -i inventory/mycluster/hosts.yml -b playbooks/facts.yml
+ansible-playbook -i inventory/mycluster/hosts.yml -b upgrade-cluster.yml --limit kube_control_plane
+```
+
+Then check that the stored ClusterConfiguration and the manifest on every control plane node
+reference only the new directories:
+
+```ShellSession
+kubectl -n kube-system get configmap kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | grep -E 'authentication-config|authorization-config'
+ansible kube_control_plane -i inventory/mycluster/hosts.yml -b -m shell \
+  -a "grep -E 'authentication-config|authorization-config' /etc/kubernetes/manifests/kube-apiserver.yaml"
+```
+
+Kubespray removes the files in the old location from each control plane node once its
+kube-apiserver manifest no longer references them.
+
 ## Upgrading to v2.19
 
 `etcd_kubeadm_enabled` is being deprecated at v2.19. The same functionality is achievable by setting `etcd_deployment_type` to `kubeadm`.

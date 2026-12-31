@@ -163,6 +163,8 @@ Vagrant.configure("2") do |config|
   # always use Vagrants insecure key
   config.ssh.insert_key = false
 
+  management_mtu = ENV['VAGRANT_LIBVIRT_MANAGEMENT_MTU']
+
   if ($override_disk_size)
     unless Vagrant.has_plugin?("vagrant-disksize")
       system "vagrant plugin install vagrant-disksize"
@@ -199,9 +201,7 @@ Vagrant.configure("2") do |config|
 
       node.vm.provider :libvirt do |lv|
         lv.nested = $libvirt_nested
-        if ENV['VAGRANT_LIBVIRT_MANAGEMENT_MTU']
-          lv.management_network_mtu = Integer(ENV['VAGRANT_LIBVIRT_MANAGEMENT_MTU'])
-        end
+        lv.management_network_mtu = management_mtu if management_mtu
         lv.cpu_mode = "host-model"
         lv.memory = $vm_memory
         lv.cpus = $vm_cpus
@@ -262,6 +262,8 @@ Vagrant.configure("2") do |config|
         :libvirt__ipv6_address => ip6,
         :libvirt__ipv6_prefix => "64",
         :libvirt__forward_mode => "none",
+        # vagrant-libvirt reuses the management MTU, but the guests use 1500 on eth1.
+        :libvirt__mtu => management_mtu ? 1500 : nil,
         :libvirt__dhcp_enabled => false
 
       # libvirt__ipv6_address does not work as intended, the address is obtained with the desired prefix, but auto-generated(like fd3c:b398:698:756:5054:ff:fe48:c61e/64)

@@ -162,6 +162,39 @@ class KubeManager(object):
                 msg='error running kubectl (%s) command: %s' % (' '.join(args), str(exc)))
         return out.splitlines()
 
+    def has_diff(self):
+        """Ask `kubectl diff` whether applying the manifests would change
+        anything. Must run before `kubectl apply`, as the diff is empty after.
+
+        Returns True/False (kubectl diff exits 1 when there are differences,
+        0 when there are none), or None when the diff could not be computed
+        (old kubectl, no `diff` binary, admission webhook without dry-run
+        support...), in which case the caller falls back to is_changed().
+        """
+        if not self.filename:
+            return None
+
+        cmd = ['diff']
+
+        if self.recursive:
+            cmd.append('--recursive={}'.format(self.recursive))
+
+        cmd.append('--filename=' + ','.join(self.filename))
+
+        rc, dummy_out, dummy_err = self.module.run_command(self.base_cmd + cmd)
+        if rc == 0:
+            return False
+        if rc == 1:
+            return True
+        return None
+
+    @staticmethod
+    def is_changed(lines):
+        """Fallback: kubectl prints one "<resource> <verb>" line per object;
+        anything other than "unchanged" means the cluster was modified."""
+        return any(line.strip() and not line.rstrip().endswith('unchanged')
+                   for line in lines)
+
     def _execute_nofail(self, cmd):
         args = self.base_cmd + cmd
         rc, out, err = self.module.run_command(args)
@@ -330,10 +363,13 @@ def main():
         ),
     )
 
-    changed = False
-
     manager = KubeManager(module)
-    state = module.params.get('state')
+        state = module.params.get('state')
+    # The diff has to be computed before applying, it is empty afterwards.
+    pre_diff = None
+    if state in ('present', 'reloaded', 'latest'):
+        pre_diff = manager.has_diff()
+
     if state == 'present':
         result = manager.create(check=False)
 
@@ -351,11 +387,13 @@ def main():
 
     elif state == 'exists':
         result = manager.exists()
-        module.exit_json(changed=changed,
+        module.exit_json(changed=False,
                      msg='%s' % result)
 
     else:
         module.fail_json(msg='Unrecognized state %s.' % state)
+
+    changed = pre_diff if pre_diff is not None else manager.is_changed(result)
 
     module.exit_json(changed=changed,
                      msg='success: %s' % (' '.join(result))

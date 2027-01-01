@@ -58,7 +58,15 @@
   delay: "{{ retry_stagger }}"
   with_items: "{{ docker_repo_key_info.repo_keys }}"
   environment: "{{ proxy_env }}"
-  when: ansible_facts['pkg_mgr'] == 'apt'
+  when:
+    - ansible_facts['pkg_mgr'] == 'apt'
+    - not docker_use_signed_by | bool
+
+- name: Configure Docker APT keyring
+  import_tasks: apt-keyring.yml
+  when:
+    - ansible_facts['pkg_mgr'] == 'apt'
+    - docker_use_signed_by | bool
 
 # ref to https://github.com/kubernetes-sigs/kubespray/issues/11086 & 12424
 - name: Convert -backports sources to archive.debian.org for bullseye and older
@@ -77,7 +85,9 @@
     repo: "{{ item }}"
     state: present
   with_items: "{{ docker_repo_info.repos }}"
-  when: ansible_facts['pkg_mgr'] == 'apt'
+  when:
+    - ansible_facts['pkg_mgr'] == 'apt'
+    - not docker_use_signed_by | bool
 
 - name: Configure docker repository on Fedora
   template:

@@ -95,3 +95,9 @@ For Debian based distributions, set the path to store the GPG key to avoid using
 ```yaml
 docker_repo_key_keyring: /etc/apt/trusted.gpg.d/docker.gpg
 ```
+
+On Debian 13 and newer, the Docker repository uses a dedicated keyring with `signed-by`.
+The role manages `/etc/apt/sources.list.d/docker.sources` and the dedicated key in `/etc/apt/keyrings/kubespray-docker.asc`.
+Both are removed on reset.
+The legacy `docker_repo_key_keyring` setting applies to distributions using `apt-key`.
+If overriding `docker_debian_repo_repokey`, use the full signing key fingerprint.

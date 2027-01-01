@@ -10,6 +10,26 @@ You have to configure `kube_proxy_strict_arp` when the kube_proxy_mode is `ipvs`
 kube_proxy_strict_arp: true
 ```
 
+## Upgrading from kube-vip v1.0.3 to v1.3.2
+
+Before upgrading, check your inventory and LoadBalancer Services.
+
+- **Advertisement mode.** Choose either `kube_vip_arp_enabled` or `kube_vip_bgp_enabled`.
+  kube-vip fails to start if both are enabled.
+- **BGP Service VIPs.** kube-vip now advertises Service VIPs over BGP without assigning them
+  to the local interface by default. Clients on the same subnet that rely on ARP to reach
+  these VIPs may lose access. Set `kube_vip_bgp_attach_ip_to_interface: true` to restore
+  the previous behavior. This option defaults to `false` and applies only to BGP Services.
+- **Shared Service VIPs.** Run `kubectl get services --all-namespaces` and check for
+  LoadBalancer Services with the same external IP. All Services sharing a VIP must use
+  `externalTrafficPolicy: Cluster`. If a Service needs `externalTrafficPolicy: Local`
+  to preserve client IPs, give it a separate VIP. If `kube_vip_enableServicesElection`
+  is enabled, set the `kube-vip.io/leaseName` annotation on all Services sharing a VIP
+  to the same lease. Use the same `namespace/name` value across namespaces.
+
+See the [upstream shared VIP upgrade guide](https://github.com/kube-vip/kube-vip#upgrading-deployments-that-share-service-vips)
+for examples and verification steps.
+
 ## Install
 
 You have to explicitly enable the kube-vip extension:

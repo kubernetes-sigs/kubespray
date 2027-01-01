@@ -11,4 +11,4 @@ General Flatcar Pre-Installation Notes:
 - ansible_python_interpreter should be `/opt/bin/python`. This will be laid down by the bootstrap task.
 - The resolvconf_mode setting of `docker_dns` **does not** work for Flatcar. This is because we do not edit the systemd service file for docker on Flatcar nodes. Instead, just use the default `host_resolvconf` mode. It should work out of the box.
 
-Then you can proceed to [cluster deployment](#run-deployment)
+Then you can proceed to [cluster deployment](../getting_started/getting-started.md#installing-the-cluster)

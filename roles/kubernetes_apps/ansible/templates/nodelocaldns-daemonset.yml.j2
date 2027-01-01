@@ -24,6 +24,9 @@ spec:
       priorityClassName: system-node-critical
       serviceAccountName: nodelocaldns
       hostNetwork: true
+{% if nodelocaldns_bind_cluster_ip | bool %}
+      enableServiceLinks: true
+{% endif %}
       dnsPolicy: Default  # Don't use cluster DNS.
       tolerations:
       - effect: NoSchedule
@@ -41,11 +44,22 @@ spec:
             memory: {{ nodelocaldns_memory_requests }}
         args:
         - -localip
+{% if nodelocaldns_bind_cluster_ip | bool %}
+        - {{ nodelocaldns_ip }},{{ skydns_server }}
+        - -conf
+        - /etc/Corefile
+        - -upstreamsvc
+        - kube-dns-upstream
+        # Install interception rules as soon as CoreDNS starts, before the first periodic sync.
+        - -pidfile
+        - /tmp/node-cache.pid
+{% else %}
         - {{ nodelocaldns_ip }}
         - -conf
         - /etc/coredns/Corefile
         - -upstreamsvc
         - coredns
+{% endif %}
 {% if enable_nodelocaldns_secondary | bool or enable_nodelocaldns_fallback | bool %}
         - -skipteardown
 {% endif %}
@@ -96,10 +110,11 @@ spec:
       volumes:
         - name: config-volume
           configMap:
-            name: nodelocaldns
+            name: nodelocaldns{{ '-intercept' if nodelocaldns_bind_cluster_ip | bool else '' }}
             items:
             - key: Corefile
-              path: Corefile
+{# In interception mode node-cache substitutes the upstream Service IP before writing /etc/Corefile. #}
+              path: Corefile{{ '.base' if nodelocaldns_bind_cluster_ip | bool else '' }}
 {% if dns_etchosts | default(None) %}
             - key: hosts
               path: hosts
@@ -108,9 +123,15 @@ spec:
           hostPath:
             path: /run/xtables.lock
             type: FileOrCreate
+{% if nodelocaldns_bind_cluster_ip | bool %}
+      # Give node-cache time to remove its ClusterIP interception rules on
+      # shutdown so DNS falls back to kube-proxy -> CoreDNS
+      terminationGracePeriodSeconds: 30
+{% else %}
       # Minimize downtime during a rolling upgrade or deletion; tell Kubernetes to do a "force
       # deletion": https://kubernetes.io/docs/concepts/workloads/pods/pod/#termination-of-pods.
       terminationGracePeriodSeconds: 0
+{% endif %}
   updateStrategy:
     rollingUpdate:
       maxUnavailable: {{ serial | default('20%') }}

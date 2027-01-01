@@ -243,6 +243,24 @@
   when:
     - enable_dual_stack_networks is defined
 
+- name: Stop if nodelocaldns_bind_cluster_ip prerequisites are not met
+  assert:
+    that:
+      - kube_proxy_mode in ['iptables', 'nftables']
+      - kube_proxy_deployed
+      - kube_network_plugin != 'cilium'
+      - not enable_nodelocaldns_secondary | bool
+      - not enable_nodelocaldns_fallback | bool
+      - dns_mode == 'coredns'
+    msg: >-
+      nodelocaldns_bind_cluster_ip requires kube-proxy in iptables or nftables mode and
+      dns_mode coredns. It is not supported with Cilium and is mutually exclusive with
+      enable_nodelocaldns_secondary and enable_nodelocaldns_fallback.
+  when:
+    - "'k8s_cluster' in group_names"
+    - enable_nodelocaldns | bool
+    - nodelocaldns_bind_cluster_ip | bool
+
 - name: Stop if download_localhost is enabled but download_run_once is not
   assert:
     that: download_run_once

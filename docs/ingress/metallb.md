@@ -4,7 +4,11 @@ MetalLB hooks into your Kubernetes cluster, and provides a network load-balancer
 It allows you to create Kubernetes services of type "LoadBalancer" in clusters that don't run on a cloud provider, and thus cannot simply hook into 3rd party products to provide load-balancers.
 The default operating mode of MetalLB is in ["Layer2"](https://metallb.universe.tf/concepts/layer2/) but it can also operate in ["BGP"](https://metallb.universe.tf/concepts/bgp/) mode.
 
+Kubespray deploys MetalLB 0.16.2 from the upstream `metallb-native.yaml` manifest, which retains the native BGP implementation as the speaker backend. Since MetalLB 0.16.0, upstream's default and feature-focused BGP backend is [FRR-K8s](https://metallb.universe.tf/configuration/frr-k8s/). New BGP features, such as AS-path prepending, are added only to that backend. Enabling FRR-K8s requires deploying the separate upstream `metallb-frr-k8s.yaml` manifest (which adds four `frrk8s.metallb.io` CRDs and the `frr-k8s` and `frr` images) and is tracked as a separate change.
+
 ## Prerequisites
+
+If you already run MetalLB 0.13.x, [check your speaker nodes and address pools before upgrading](#upgrading-from-metallb-013x).
 
 You have to configure arp_ignore and arp_announce to avoid answering ARP queries from kube-ipvs0 interface for MetalLB to work.
 
@@ -221,4 +225,78 @@ calico_advertise_service_loadbalancer_ips:
   - 10.5.0.0/16
   - 10.6.0.0/16
   - 10.10.0.0/16
+```
+
+## Upgrading from MetalLB 0.13.x
+
+### Check speaker nodes before upgrading
+
+Since [MetalLB 0.14.2](https://metallb.io/release-notes/#version-0142), speakers skip nodes with the `node.kubernetes.io/exclude-from-external-load-balancers` label for both Layer 2 and BGP announcements.
+On [single-node and control-plane-only clusters](https://metallb.io/troubleshooting/#metallb-is-not-advertising-my-service-from-my-control-plane-nodes-or-from-my-single-node-cluster), this can exclude every speaker.
+A `LoadBalancer` Service can keep its external IP but become unreachable even when the speaker Pods are running.
+
+Set `namespace` to your inventory's `metallb_namespace` value. If you use MetalLB speakers, compare the excluded nodes with the nodes running speakers.
+
+```bash
+namespace=metallb-system
+kubectl get nodes -l node.kubernetes.io/exclude-from-external-load-balancers
+kubectl -n "$namespace" get pods -l app=metallb,component=speaker -o wide
+```
+
+Make sure each Service has at least one eligible speaker on a node without the label.
+You can remove the label from a node intended to receive external traffic.
+Replace `node1` with the chosen node. This change also affects other external load balancers that honor the label.
+
+```bash
+kubectl label node node1 node.kubernetes.io/exclude-from-external-load-balancers-
+```
+
+### Migrate legacy address pools before upgrading
+
+MetalLB 0.14.2 dropped support for `AddressPool`. Kubespray stops before applying the new manifest if any legacy pools exist.
+Check whether the old CRD exists.
+
+```bash
+kubectl get crd addresspools.metallb.io --ignore-not-found
+```
+
+If the CRD exists, list its objects across all namespaces.
+
+```bash
+kubectl get addresspools.metallb.io --all-namespaces -o yaml
+```
+
+Back up any legacy pools and migrate their address ranges and announcement settings to `IPAddressPool` and the corresponding `L2Advertisement` or `BGPAdvertisement`.
+Remove the migrated `AddressPool` objects before rerunning Kubespray. Existing `IPAddressPool`, `BGPPeer` and advertisement resources are preserved.
+
+### Update metrics scraping
+
+MetalLB now serves authenticated metrics over HTTPS. Kubespray keeps the default `metallb_port` of `7472`.
+For annotation-based scraping, configure the scraper to use `prometheus.io/scheme: https`, a bearer token and TLS verification.
+
+### Clean up legacy resources manually after upgrading
+
+Kubespray leaves the old CRD, webhook Service and Secret in place. Use your `metallb_namespace` value for `$namespace` below.
+Before cleanup, verify that the controller has rolled out, the new webhook resources exist and clients can still reach your `LoadBalancer` Services from outside the cluster.
+
+```bash
+kubectl -n "$namespace" rollout status deployment/controller
+kubectl -n "$namespace" get service/metallb-webhook-service secret/metallb-webhook-cert
+```
+
+**Deleting a CRD deletes all its objects in every namespace.**
+If the legacy CRD exists, check again for `AddressPool` objects. Only delete the CRD if the check succeeds and returns no objects.
+
+```bash
+if pools=$(kubectl get addresspools.metallb.io --all-namespaces -o name) && [ -z "$pools" ]; then
+  kubectl delete crd addresspools.metallb.io
+fi
+```
+
+In a shared namespace, other applications may use the same webhook resource names.
+Delete each resource only after confirming it belongs to the old MetalLB installation and is no longer in use.
+
+```bash
+kubectl -n "$namespace" delete service/webhook-service
+kubectl -n "$namespace" delete secret/webhook-server-cert
 ```

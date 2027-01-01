@@ -6,6 +6,32 @@
     - kube_proxy_mode == 'ipvs' and not kube_proxy_strict_arp
     - not kube_proxy_remove
 
+- name: MetalLB | Check for legacy AddressPool resources before upgrading
+  when: inventory_hostname == groups['kube_control_plane'][0]
+  block:
+    - name: MetalLB | Check for the AddressPool CRD
+      command: "{{ bin_dir }}/kubectl get crd addresspools.metallb.io --ignore-not-found -o name"
+      register: metallb_legacy_addresspool_crd
+      changed_when: false
+
+    - name: MetalLB | List legacy AddressPool resources
+      command: "{{ bin_dir }}/kubectl get addresspools.metallb.io --all-namespaces -o json"
+      register: metallb_legacy_addresspools
+      changed_when: false
+      when: metallb_legacy_addresspool_crd.stdout | trim | length > 0
+
+    - name: MetalLB | Verify that the legacy AddressPool list is empty
+      assert:
+        that:
+          - (metallb_legacy_addresspools.stdout | from_json).get('items') == []
+        fail_msg: >-
+          Expected an empty list of legacy AddressPool resources.
+          MetalLB dropped support for AddressPool in 0.14.2.
+          Run 'kubectl get addresspools.metallb.io --all-namespaces' and migrate
+          any pools to IPAddressPool and the corresponding L2Advertisement or
+          BGPAdvertisement before retrying. See docs/ingress/metallb.md.
+      when: metallb_legacy_addresspools is not skipped
+
 - name: Kubernetes Apps | Lay Down MetalLB
   become: true
   template:

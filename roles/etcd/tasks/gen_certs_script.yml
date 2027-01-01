@@ -36,29 +36,17 @@
   when:
     - inventory_hostname == groups['etcd'][0]
 
-- name: Gen_certs | run cert generation script for etcd and kube control plane nodes
+- name: Gen_certs | Run cert generation script for etcd members and clients
   command: "bash -x {{ etcd_script_dir }}/make-ssl-etcd.sh -f {{ etcd_config_dir }}/openssl.conf -d {{ etcd_cert_dir }}"
   environment:
-    MASTERS: "{{ groups['gen_master_certs_True'] | ansible.builtin.intersect(groups['etcd']) | join(' ') }}"
-    HOSTS: "{{ groups['gen_node_certs_True'] | ansible.builtin.intersect(groups['kube_control_plane']) | join(' ') }}"
+    MASTERS: "{{ groups.get('gen_master_certs_True', []) | ansible.builtin.intersect(groups['etcd']) | join(' ') }}"
+    HOSTS: "{{ groups.get('gen_node_certs_True', []) | ansible.builtin.intersect(etcd_node_cert_hosts) | join(' ') }}"
   run_once: true
   delegate_to: "{{ groups['etcd'][0] }}"
   when: gen_certs
   notify: Set etcd_secret_changed
 
-- name: Gen_certs | run cert generation script for all clients
-  command: "bash -x {{ etcd_script_dir }}/make-ssl-etcd.sh -f {{ etcd_config_dir }}/openssl.conf -d {{ etcd_cert_dir }}"
-  environment:
-    HOSTS: "{{ groups['gen_node_certs_True'] | ansible.builtin.intersect(groups['k8s_cluster']) | join(' ') }}"
-  run_once: true
-  delegate_to: "{{ groups['etcd'][0] }}"
-  when:
-    - kube_network_plugin in ["calico", "flannel", "cilium"] or cilium_deploy_additionally
-    - kube_network_plugin != "calico" or calico_datastore == "etcd"
-    - gen_certs
-  notify: Set etcd_secret_changed
-
-- name: Gen_certs | Gather etcd member/admin and kube_control_plane client certs from first etcd node
+- name: Gen_certs | Gather etcd member and admin certs from first etcd node
   slurp:
     src: "{{ item }}"
   register: etcd_master_certs
@@ -67,7 +55,6 @@
     - "{{ etcd_cert_dir }}/ca-key.pem"
     - "{{ [etcd_cert_dir + '/admin-'] | product(groups['etcd'], ['.pem', '-key.pem']) | map('join') }}"
     - "{{ [etcd_cert_dir + '/member-'] | product(groups['etcd'], ['.pem', '-key.pem']) | map('join') }}"
-    - "{{ [etcd_cert_dir + '/node-'] | product(groups['kube_control_plane'], ['.pem', '-key.pem']) | map('join') }}"
   delegate_to: "{{ groups['etcd'][0] }}"
   when:
     - ('etcd' in group_names)
@@ -75,7 +62,7 @@
     - inventory_hostname != groups['etcd'][0]
   notify: Set etcd_secret_changed
 
-- name: Gen_certs | Write etcd member/admin and kube_control_plane client certs to other etcd nodes
+- name: Gen_certs | Write etcd member and admin certs to other etcd nodes
   copy:
     dest: "{{ item.item }}"
     content: "{{ item.content | b64decode }}"
@@ -90,18 +77,18 @@
   loop_control:
     label: "{{ item.item }}"
 
+# Other etcd members need new worker certs even when their own certs are up to date.
 - name: Gen_certs | Gather node certs from first etcd node
   slurp:
     src: "{{ item }}"
   register: etcd_master_node_certs
   with_items:
-    - "{{ [etcd_cert_dir + '/node-'] | product(groups['k8s_cluster'], ['.pem', '-key.pem']) | map('join') }}"
+    - "{{ [etcd_cert_dir + '/node-'] | product(etcd_node_cert_hosts, ['.pem', '-key.pem']) | map('join') }}"
   delegate_to: "{{ groups['etcd'][0] }}"
   when:
     - ('etcd' in group_names)
     - inventory_hostname != groups['etcd'][0]
-    - kube_network_plugin in ["calico", "flannel", "cilium"] or cilium_deploy_additionally
-    - kube_network_plugin != "calico" or calico_datastore == "etcd"
+    - sync_certs or '_kubespray_needs_etcd' in groups
   notify: Set etcd_secret_changed
 
 - name: Gen_certs | Write node certs to other etcd nodes
@@ -115,24 +102,16 @@
   when:
     - ('etcd' in group_names)
     - inventory_hostname != groups['etcd'][0]
-    - kube_network_plugin in ["calico", "flannel", "cilium"] or cilium_deploy_additionally
-    - kube_network_plugin != "calico" or calico_datastore == "etcd"
+    - sync_certs or '_kubespray_needs_etcd' in groups
   loop_control:
     label: "{{ item.item }}"
 
-- name: Gen_certs | Generate etcd certs
+- name: Gen_certs | Distribute client certs to nodes outside the etcd group
   include_tasks: gen_nodes_certs_script.yml
   when:
-    - ('kube_control_plane' in group_names) and
-        sync_certs and inventory_hostname not in groups['etcd']
-
-- name: Gen_certs | Generate etcd certs on nodes if needed
-  include_tasks: gen_nodes_certs_script.yml
-  when:
-    - kube_network_plugin in ["calico", "flannel", "cilium"] or cilium_deploy_additionally
-    - kube_network_plugin != "calico" or calico_datastore == "etcd"
-    - ('k8s_cluster' in group_names) and
-        sync_certs and inventory_hostname not in groups['etcd']
+    - sync_certs
+    - inventory_hostname in etcd_node_cert_hosts
+    - inventory_hostname not in groups['etcd']
 
 # This is a hack around the fact kubeadm expect the same certs path on all kube_control_plane
 # TODO: fix certs generation to have the same file everywhere

@@ -3,6 +3,8 @@
   hosts: all
   gather_facts: false
   become: true
+  vars:
+    runtime_test_image: ghcr.io/containerd/busybox:1.36
   roles:
   - role: ../../kubespray_defaults
   tasks:
@@ -17,12 +19,18 @@
     - sandbox.json
   - name: Check running a container with runtime {{ container_runtime }}
     block:
+    - name: Pull test container image
+      command: "{{ bin_dir }}/crictl pull --pod-config /tmp/sandbox.json {{ runtime_test_image }}"
+      register: image_pull
+      until: image_pull is succeeded
+      retries: 3
+      delay: 5
     - name: Run container
       command:
         argv:
         - "{{ bin_dir }}/crictl"
         - run
-        - --with-pull
+        - --no-pull
         - --runtime
         - "{{ container_runtime }}"
         - /tmp/container.json
@@ -33,7 +41,7 @@
       register: log_file
       failed_when: >
         log_file is failed or
-        'Hello from Docker' not in (log_file.content | b64decode)
+        'Hello from Kubespray' not in (log_file.content | b64decode)
     rescue:
     - name: Display container manager config on error
       command: "{{ bin_dir }}/crictl info"

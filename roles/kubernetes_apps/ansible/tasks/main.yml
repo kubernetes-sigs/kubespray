@@ -101,6 +101,23 @@
   tags:
     - etcd_metrics
 
+- name: Kubernetes Apps | Remove etcd metrics slices for absent address families
+  command: >-
+    {{ kubectl }} -n kube-system delete endpointslices
+    --field-selector metadata.name={{ item.name }}
+    -l app.kubernetes.io/managed-by=Kubespray,kubernetes.io/service-name=etcd-metrics
+  register: etcd_metrics_obsolete_slice
+  changed_when: "'deleted' in etcd_metrics_obsolete_slice.stdout"
+  delegate_to: "{{ groups['kube_control_plane'][0] }}"
+  run_once: true
+  loop: "{{ _etcd_metrics_endpoint_slices if etcd_metrics_port is defined and etcd_metrics_service_labels is defined else [] }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - not item.endpoints
+  tags:
+    - etcd_metrics
+
 # TODO: remove after the 2.33.0 release
 # Kubespray before v2.32 created an Endpoints object here. Left in place, the EndpointSlice
 # mirroring controller keeps a second slice for the same Service.

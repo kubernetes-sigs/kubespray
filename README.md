@@ -114,7 +114,7 @@ Note:
   - [etcd](https://github.com/etcd-io/etcd) 3.7.5
 - Container Runtime
   - [containerd](https://containerd.io/) 2.3.9
-  - [docker](https://www.docker.com/) 28.3 with [cri-dockerd](https://github.com/Mirantis/cri-dockerd) 0.4.11
+  - [docker](https://www.docker.com/) 28.3 with [cri-dockerd](https://github.com/Mirantis/cri-dockerd) 0.4.12
   - [cri-o](https://cri-o.io/) 1.37.5 (experimental: see [CRI-O Note](docs/CRI/cri-o.md). Only on fedora, ubuntu and centos based OS)
   - [runc](https://github.com/opencontainers/runc) 1.5.4
   - [crun](https://github.com/containers/crun) 1.17
